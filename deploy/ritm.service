@@ -1,0 +1,23 @@
+[Unit]
+Description=Ritm WiFi journal
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=ritm
+Group=ritm
+UMask=0077
+EnvironmentFile=/etc/ritm/ritm.conf
+Environment=RITM_TLS_DIR=/etc/ritm
+Environment=RITM_DATA=/var/lib/ritm
+ExecStart=/usr/bin/python3 -B /opt/ritm/portal.py
+Restart=on-failure
+RestartSec=5
+StateDirectory=ritm
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+PrivateDevices=true
+[Install]
+WantedBy=multi-user.target

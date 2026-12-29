@@ -1,0 +1,6 @@
+# systemd EnvironmentFile, read by systemd on service startup
+RITM_API=http://127.0.0.1:18761/v1
+RITM_MODEL=Qwen4-35B-A3B
+RITM_STT=http://127.0.0.1:18762/pcm
+# RITM_STT_CA=/etc/ritm/stt-ca.pem
+# RITM_KEY=

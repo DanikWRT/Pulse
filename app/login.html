@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ритм · Вход</title>
+<style>body{font:16px/1.5 system-ui;background:#edf4ef;color:#143e35;margin:7vh auto;padding:18px;max-width:420px}main{background:white;border-radius:26px;padding:24px}button,input,label[for]{display:block;padding:13px;width:100%;margin:8px 0;border-radius:12px;border:0;background:#edf4ef;font:inherit;box-sizing:border-box;color:inherit}button,label[for]{cursor:pointer;text-align:center;font-weight:600}button{background:#176859;color:white}h1{margin:0}input[type=checkbox]{display:inline;width:auto}small{color:#54786a}#err{color:#aa3e22}summary{cursor:pointer}</style>
+<main><h1>Ритм</h1><small>Личный дневник</small>
+<section style="margin-top:22px"><strong>Вход по коду</strong><p>На устройстве, где дневник уже открыт, нажмите «Подключить устройство».</p>
+<form id="pairform"><input name="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="8 цифр" pattern="[0-9]{8}" maxlength="8" required style="font-size:24px;letter-spacing:4px"><button>Открыть дневник</button></form><small>Вход сохранится на 30 дней. Только для личного устройства.</small></section><hr><form id="signin" hidden><input name="username" autocomplete="username" placeholder="Логин" required><input type="password" name="password" autocomplete="current-password" placeholder="Пароль" required><label><input id="keep" type="checkbox" checked> Запомнить на 30 дней</label><button>Войти</button></form>
+
+<p id="intro">Первый вход или восстановление</p><label for="image">Выбрать файл с QR-кодом</label><input id="image" type="file" accept="image/png" style="display:none">
+<small>Если у вас нет QR, введите ключ из файла access. Для входа по файлу выберите исходный Private-Ritm.png. На телефоне можно открыть QR камерой. Логин и пароль задаются после входа в настройках.</small>
+<details><summary>Ввести ключ вручную</summary><form id="code"><input type="password" placeholder="Ключ доступа" required><button>Войти по ключу</button></form></details><p id="err" role="alert"></p></main>
+<script>
+const $=s=>document.getElementById(s)
+async function login(path,body){try{let r=await fetch('/'+path,{method:'POST',headers:{'X-Ritm':'1'},body});if(!r.ok)throw Error((await r.json()).error);location.replace('/')}catch(e){$('err').textContent=e.message}}
+$('pairform').onsubmit=e=>{e.preventDefault();login('paired',e.target.pin.value)}
+$('signin').onsubmit=e=>{e.preventDefault();login('password',JSON.stringify({name:e.target.username.value,password:e.target.password.value,remember:$('keep').checked}))}
+$('code').onsubmit=e=>{e.preventDefault();login('login',e.target[0].value.trim())}
+$('image').onchange=e=>{if(e.target.files[0])login('image-login',e.target.files[0]);e.target.value=''}
+if(location.hash){let key=location.hash.slice(1);history.replaceState(null,'','/');login('login',key)}
+fetch('/auth-info').then(r=>r.json()).then(a=>{$('signin').hidden=!a.registered;if(a.registered)$('intro').textContent='Другой способ входа';})</script></body></html>

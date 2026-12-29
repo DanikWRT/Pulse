@@ -1,0 +1,15 @@
+[Unit]
+Description=Ritm LAN TLS passthrough
+After=network-online.target
+Wants=network-online.target
+[Service]
+DynamicUser=true
+ExecStart=/usr/bin/socat TCP4-LISTEN:8905,bind=192.0.2.10,range=192.0.2.0/24,reuseaddr,fork,max-children=40 TCP4:198.51.100.10:8905
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

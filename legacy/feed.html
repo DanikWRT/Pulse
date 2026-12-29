@@ -1,0 +1,108 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ритм · Лента</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1060px;background:#f3f5f2;color:#163f39;font:15px/1.5 "Segoe UI",system-ui;padding:22px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:26px}header b{font-size:26px;letter-spacing:-1px}nav{background:#e2ebe6;padding:4px;border-radius:28px}button,input,textarea,select,.file{font:inherit;color:inherit;border:0;background:#edf3ef;padding:10px 13px;border-radius:14px;max-width:100%;min-width:0}button,.file{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover,.file:hover{filter:brightness(.95)}button:disabled{opacity:.55}nav button{background:none;border-radius:25px;padding:8px 18px}.active,.main{background:#146956;color:white}.grid{display:grid;grid-template-columns:42% 1fr;gap:26px;align-items:start}aside{position:sticky;top:15px}section,article,dialog{background:white;border:1px solid #dfe7df;border-radius:23px;padding:20px;margin-bottom:14px;box-shadow:0 6px 22px #274d3e05}dialog{color:inherit;width:min(560px,97vw);margin:auto}dialog::backdrop{background:#16382e77}h1,h2,p{margin:0 0 12px}h1{font-size:25px;letter-spacing:-.7px}h2{font-size:18px}small,.muted,time{color:#60796f;font-size:13px}.composer{background:#123f37;color:white;border:0}.composer small{color:#c6e7dc}.composer textarea{background:#ffffff12;border:1px solid #ffffff29;color:white;resize:vertical;min-height:132px;width:100%;font-size:16px;margin:6px 0}.composer textarea::placeholder{color:#bdd5ce}.composer button,.file{background:#ffffff15;color:white;font-size:14px}.composer .main{background:#c3ef9b;color:#143f36;width:100%;margin-top:12px;font-size:16px}.wrap{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.wrap button{font-size:14px}.blue{background:#dceffc;color:#235d87}.peach{background:#fce5d8;color:#963e25}.purple{background:#ebe5fc;color:#644991}.tag{padding:4px 10px;border-radius:10px;font-size:13px;font-weight:600}.event{position:relative;margin:0 0 10px 17px;padding:14px 16px}.event:before{content:'';position:absolute;left:-23px;top:26px;width:9px;height:9px;border-radius:100%;background:#76ab98;outline:4px solid #f3f5f2}.line{border-left:1px solid #bfd4ca;margin-left:6px}article p{font-size:17px;font-weight:600;margin:8px 0;overflow-wrap:anywhere}details{font-size:14px;overflow-wrap:anywhere}summary{cursor:pointer;padding:7px 0;color:#517369}img{width:72px;height:72px;border-radius:12px;object-fit:cover;cursor:pointer}#viewer img{width:100%;height:auto;max-height:76vh;object-fit:contain}.plain{background:none;padding:6px;color:#527669;font-size:13px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}.fields label{min-width:0;font-size:13px}.fields input,.fields select,.wide{width:100%;font-size:16px}.wide{margin:6px 0}.map{text-align:center}.map svg{height:310px;max-width:100%}.map path,.map ellipse{cursor:pointer;stroke:white;stroke-width:1.4;fill:#9ac8b8}.map :is(path,ellipse):hover{fill:#217967}#notice{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:#193e39;color:white;padding:10px 16px;border-radius:16px;width:max-content;max-width:94%}#notice:empty{display:none}.bars{display:flex;gap:6px;align-items:end;height:145px}.bars div{flex:1;text-align:center;font-size:12px}.bars i{display:block;background:#7bbfa5;border-radius:8px;margin:4px 0}.empty{padding:32px;text-align:center}.empty svg{margin:10px auto 22px;display:block}button:active{transform:scale(.97)}
+@media(max-width:760px){body{padding:12px;max-width:530px}.grid{display:block}aside{position:static}section,dialog{padding:15px}header{margin-bottom:14px}nav button{padding:7px 12px}.composer textarea{min-height:94px}.fields{grid-template-columns:1fr}.row{gap:5px}.composer button,.file{padding:10px}.wrap button{padding:9px}h1{font-size:22px}}
+</style>
+<header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><nav><button id="timeline" class="active" onclick="switchTab(false)">Лента</button><button id="stats" onclick="switchTab(true)">Динамика</button></nav></header>
+<div class="grid"><aside>
+<section class="composer"><div class="row"><small id="status">Подключение…</small><button onclick="example()">Пример</button></div>
+<h1>Как прошёл день?</h1>
+<textarea id="msg" placeholder="Напишите или наговорите, что ели, как спали и что чувствуете…"></textarea>
+<div id="thumb"></div><div class="row"><button id="mic" onclick="record()">◉ Голос</button><label class="file">＋ Фото<input hidden type="file" accept="image/*" onchange="photo(this)"></label><button onclick="manual()">Вручную</button></div>
+<button class="main" id="send" onclick="extract()">Разобрать с Qwen →</button><small id="hint" role="status"></small></section>
+<section><div class="row"><h2>Быстро добавить</h2><small id="water"></small></div><div class="wrap"><button class="blue" onclick="quick(150)">+150 мл</button><button class="blue" onclick="quick(250)">+250 мл</button><button class="blue" onclick="quick(500)">+500 мл</button></div><div class="wrap"><button class="purple" onclick="sleepForm()">☾ Сон</button><button class="peach" onclick="mapOpen(false)">Карта тела</button><button onclick="mood()">Самочувствие</button></div></section>
+<small>Текст и фото для разбора идут в настроенную модель, голос — в Parakeet. Записи хранятся на этом ПК.</small></aside>
+<main><div class="row"><h1 id="heading">Лента событий</h1><select id="filter" onchange="render()"></select></div>
+<input class="wide" type="search" id="search" placeholder="Поиск по записям и участкам тела" oninput="render()"><div id="chart"></div><div id="feed"></div></main></div>
+<dialog id="modal"></dialog><dialog id="viewer" onclick="this.close()"></dialog><div id="notice"></div>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),kinds='Вода Еда Сон Пробуждение Самочувствие Симптом Лекарство Активность Заметка'.split(' '),local=(d=new Date())=>new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16),dateLabel=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),opts=(list,v)=>list.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
+let rows=[],pic='',voice=false,draft,editing,analytics=false,timer,rec,stream,back=false,clearInput=false
+function say(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
+async function api(path,body){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1'},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{}),a=await r.json();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
+async function statusCheck(){try{let a=await api('status');$('status').textContent=a.online?'● '+a.model:'○ Модель недоступна'}catch{$('status').textContent='○ Нет связи с моделью'}}
+function example(){if($('msg').value&&!confirm('Заменить текст примером?'))return;$('msg').value='Вчера лёг около 23:40, сегодня встал в 7:20 разбитым. В 9 выпил 250 мл воды и съел омлет с сыром. Через полчаса заболел живот слева на 4 из 10.';voice=false}
+function show(html){$('modal').innerHTML=html+'<p id="error" style="color:#b43e23"></p>';if(!$('modal').open)$('modal').showModal()}
+const closeBtn='<button onclick="$(\'modal\').close()">×</button>'
+function blank(kind='Заметка',title='',value=null,zone=''){return {kind,title,value,zone,at:local(),end:'',precision:'точно'}}
+function source(events,mode='ручной',text='',image=''){return {source:crypto.randomUUID(),now:local(),mode,text:text||events[0]?.title||'Ручной ввод',pic:image,events}}
+function manual(){let s=$('msg').value;openDraft(source([blank('Заметка',s.slice(0,500))],'ручной',s,pic),true,true)}
+async function extract(){
+let text=$('msg').value.trim();if(!text&&!pic)return $('msg').focus()
+let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text
+$('send').disabled=true;$('hint').textContent='Разбираю события…'
+try{let a=await api('parse',d);d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
+catch(e){$('hint').textContent=e.message}finally{$('send').disabled=false;statusCheck()}}
+function openDraft(d,expand=false,clear=false,id=null){draft=d;editing=id;clearInput=clear;draw(expand)}
+function unit(k){return k==='Вода'?'мл':k==='Симптом'?'/10':['Самочувствие','Пробуждение'].includes(k)?'/5':''}
+function desc(e){let out=[e.title,e.title.toLowerCase().includes(e.zone.toLowerCase())?'':e.zone,e.value==null?'':e.value+' '+unit(e.kind)].filter(Boolean).join(' · ');if(e.kind==='Сон'&&e.end&&e.at){let m=(new Date(e.end)-new Date(e.at))/60000;out+=' · '+Math.floor(m/60)+' ч '+m%60+' мин'}return esc(out)}
+function when(e){return e.at?(e.precision==='примерно'?'≈ ':'')+e.at.replace('T',' ')+(e.end?' → '+e.end.replace('T',' '):''):'Время не указано'}
+function draw(expand=false){
+show(`<div class="row"><h2>${editing?'Изменить событие':'Проверить события'}</h2>${closeBtn}</div><small>${esc(draft.text)}</small><p>${draft.pic?'<img src="'+draft.pic+'">':''}</p>`+draft.events.map((e,i)=>`<section><details ${expand?'open':''}><summary><strong>${e.kind}</strong> · ${desc(e)}<br><small>${when(e)}</small></summary>
+<select class="wide" onchange="changeKind(${i},this.value)">${opts(kinds,e.kind)}</select>
+<textarea class="wide" maxlength="500" placeholder="Описание" oninput="draft.events[${i}].title=this.value">${esc(e.title)}</textarea>
+<div class="fields">${['at','end'].map((f,j)=>`<label>${j?'Конец':'Начало'}<input type="datetime-local" value="${e[f]}" onchange="setTime(${i},'${f}',this)"></label>`).join('')}
+<label>Время<select class="precision" onchange="draft.events[${i}].precision=this.value;if(this.value==='неизвестно'){draft.events[${i}].at=draft.events[${i}].end='';draw(true)}">${opts(['точно','примерно','неизвестно'],e.precision)}</select></label>
+${unit(e.kind)?`<label>Значение ${unit(e.kind)}<input type="number" placeholder="Не указано" value="${e.value??''}" oninput="draft.events[${i}].value=this.value===''?null:+this.value"></label>`:''}</div>
+<input class="wide" placeholder="Область тела" maxlength="80" value="${esc(e.zone)}" oninput="draft.events[${i}].zone=this.value">
+${draft.events.length>1?`<button onclick="draft.events.splice(${i},1);draw()">Убрать событие</button>`:''}</details></section>`).join('')+`<div class="row">${editing?'<button onclick="erase()">Удалить</button>':'<button onclick="draft.events.push(blank());draw(true)">＋ Событие</button>'}<button class="main" onclick="commit(this)">Сохранить · ${draft.events.length}</button></div>`)}
+function changeKind(i,k){draft.events[i].kind=k;draft.events[i].value=null;draw(true)}
+function setTime(i,f,input){let e=draft.events[i];e[f]=input.value;if(f==='at'){e.precision=e.at?'точно':'неизвестно';input.closest('details').querySelector('.precision').value=e.precision}}
+async function commit(b){b.disabled=true;try{await api(editing?'edit':'save',editing?{id:editing,event:draft.events[0]}:draft);$('modal').close();if(clearInput&&$('msg').value.trim()===draft.text.trim()||clearInput&&draft.text==='Ручной ввод'){$('msg').value='';voice=false;if(pic===draft.pic)removePhoto()}$('search').value='';$('filter').selectedIndex=0;switchTab(false);await refresh();say('Сохранено')}catch(e){$('error').textContent=e.message+' · Укажите описание, проверьте время и диапазон оценки.'}finally{b.disabled=false}}
+async function erase(){if(confirm('Удалить событие?')){await api('delete',{id:editing});$('modal').close();await refresh()}}
+async function quick(n){try{await api('save',source([blank('Вода','Вода',n)]));await refresh();say('Добавлено '+n+' мл')}catch(e){say(e.message)}}
+function sleepForm(){let e=blank('Сон','Ночной сон');e.end=local().slice(0,10)+'T07:30';let d=new Date();d.setDate(d.getDate()-1);e.at=local(d).slice(0,10)+'T23:30';e.precision='примерно';openDraft(source([e]),true)}
+function mood(){show('<div class="row"><h2>Как вы себя чувствуете?</h2>'+closeBtn+'</div>'+['Пробуждение','Самочувствие'].map(k=>'<p>'+k+'</p><div class="row">'+['Плохо','Так себе','Обычно','Хорошо','Отлично'].map((m,i)=>`<button style="flex:1" onclick="openDraft(source([blank('${k}','${m}',${i+1})]))">${i+1}</button>`).join('')+'</div><small>1 — плохо, 5 — отлично</small><br><br>').join(''))}
+const zones=[]
+function bodyMap(rows){
+let html=''
+function part(name,d,mirror=false){if(!zones.includes(name))zones.push(name);let i=zones.indexOf(name);html+=`<${d?'path d="'+d+'"':'ellipse cx="100" cy="28" rx="21" ry="26"'} transform="${mirror?'translate(200 0) scale(-1 1)':''}" class="${rows.some(r=>r.type===name)?'marked':''}" onclick="form(${i})"><title>${name}</title></${d?'path':'ellipse'}>`}
+part(back?'Затылок':'Голова');part('Шея','M88 49Q100 60 112 49L115 65H85Z')
+part(back?'Верх спины':'Грудь','M85 65H115L136 75L132 119Q100 128 68 119L64 75Z')
+part(back?'Поясница':'Живот','M68 119Q100 128 132 119L128 150L133 166H67L72 150Z')
+part(back?'Ягодицы':'Таз','M67 166H133L138 193L100 208L62 193Z')
+for(let m of [false,true]){
+let side=m===back?'справа':'слева'
+for(let [n,d] of Object.entries({'Плечо':'M85 65L64 75L66 104L43 99Q42 70 60 69Z','Рука выше локтя':'M43 99L66 104L53 144L32 139Z','Локоть':'M32 139L53 144L48 164L26 159Z','Предплечье':'M26 159L48 164L27 211L13 207Z','Кисть':'M13 207L27 211L29 230L23 226Q9 258 4 235Z','Бедро':'M62 193L100 208L93 280L65 280Q54 221 62 193Z','Колено':'M65 280H93L92 309H66Z','Голень':'M66 309H92Q100 330 87 386H71Q57 327 66 309Z','Стопа':'M71 386H87L89 411Q63 417 55 409Z'}))part(n+' '+side,d,m)}
+return '<div class="map"><svg viewBox="0 0 200 420">'+html+'</svg></div>'}
+
+
+function mapOpen(v){back=v;show('<div class="row"><h2>Где болит?</h2>'+closeBtn+'</div><div class="row"><button onclick="mapOpen(false)">Спереди</button><button onclick="mapOpen(true)">Сзади</button></div>'+bodyMap([])+'<select class="wide" onchange="if(this.selectedIndex)form(this.selectedIndex-1)"><option>Выбрать участок</option>'+opts(zones)+'</select>')}
+function form(i){openDraft(source([blank('Симптом','Боль',null,zones[i])],'ручной','Карта тела · '+zones[i],pic),true)}
+function switchTab(v){analytics=v;$('timeline').classList.toggle('active',!v);$('stats').classList.toggle('active',v);$('heading').textContent=v?'За 7 дней':'Лента событий';if(v&&$('filter').selectedIndex===0)$('filter').value='Симптом';render();if(v)$('heading').scrollIntoView()}
+function editRow(i){let {id,text,pic,created,mode,model,source:s,...e}=rows[i];openDraft(source([e],mode,text,pic),true,false,id)}
+const dayOf=e=>(e.at||e.created).slice(0,10)
+function render(){
+let query=$('search').value.toLowerCase(),f=$('filter').value,today=local().slice(0,10)
+let days=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-6+i);return local(d).slice(0,10)})
+let list=rows.filter(e=>(!$('filter').selectedIndex||e.kind===f)&&[e.zone,e.title,analytics?'':e.text].join(' ').toLowerCase().includes(query)&&(!analytics||days.includes(dayOf(e))))
+$('water').textContent=rows.filter(e=>dayOf(e)===today&&e.kind==='Вода').reduce((n,e)=>n+(e.value||0),0)+' мл сегодня'
+$('chart').innerHTML=''
+if(analytics){
+let area=[...new Set(rows.filter(e=>e.kind==='Симптом'&&e.zone).map(e=>e.zone))]
+let vals=days.map(d=>{let a=list.filter(e=>dayOf(e)===d);if(!a.length)return null;if(!unit(f))return a.length;let n=a.filter(e=>e.value!=null).map(e=>e.value);return n.length?f==='Вода'?n.reduce((a,b)=>a+b):f==='Симптом'?Math.max(...n):n[0]:null})
+let top=f==='Симптом'?10:Math.max(...vals,1)
+$('chart').innerHTML='<section>'+(f==='Симптом'?'<div class="wrap">'+area.map(z=>`<button onclick="$('search').value=this.textContent;render()">${esc(z)}</button>`).join('')+'</div>':'')+'<small>'+(f==='Вода'?'Сумма, мл':f==='Симптом'?'Максимальная боль /10':unit(f)?'Последняя оценка /5':'Количество событий')+' · Без времени — по дате записи</small><div class="bars">'+vals.map((n,i)=>`<div>${n??'–'}<i style="height:${n==null?1:4+85*n/top}px"></i>${days[i].slice(-2)}</div>`).join('')+'</div></section>'}
+let prev='',html=''
+for(let e of list){let d=dayOf(e),i=rows.indexOf(e);if(prev!==d){html+=(prev?'</div>':'')+'<h2 style="margin-top:17px">'+(d===today?'Сегодня · ':'')+dateLabel(d)+'</h2><div class="line">';prev=d}
+html+=`<article class="event"><div class="row"><span class="tag ${e.kind==='Вода'?'blue':e.kind==='Симптом'?'peach':e.kind==='Сон'?'purple':'active'}">${e.kind}</span><time>${e.at?(e.precision==='примерно'?'≈ ':'')+e.at.slice(-5)+(e.end?' → '+(dayOf(e)!==e.end.slice(0,10)?e.end.slice(5,10)+' ':'')+e.end.slice(-5):''):'Время неизвестно'}</time><button class="plain" onclick="editRow(${i})">Изменить</button></div><p>${desc(e)}</p>${e.pic?'<img alt="Фото источника" onclick="zoom(this)" src="'+e.pic+'">':''}<details><summary>${esc(e.mode)} · Источник</summary>${esc(e.text)}<br><small>${esc(e.model)} · ${e.created.replace('T',' ')}</small></details></article>`}
+$('feed').innerHTML=html?html+'</div>':`<section class="empty"><svg width="145" height="85" viewBox="0 0 145 85"><circle cx="72" cy="43" r="41" fill="#e1f1e4"/><path d="M5 46H43L56 26L71 65L86 13L99 46H139" fill="none" stroke="#43987c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>${rows.length?'Нет подходящих событий':'Ваша первая запись'}</h2><p>${rows.length?'Измените фильтр или поисковый запрос.':'Попробуйте пример с завтраком, сном и самочувствием. До сохранения можно всё исправить.'}</p>${rows.length?'':'<button onclick="example();$(\'msg\').focus()">Подставить пример</button>'}</section>`}
+async function refresh(){rows=await api('feed');render()}
+function zoom(img){$('viewer').innerHTML='<img src="'+img.src+'">';$('viewer').showModal()}
+function removePhoto(){pic='';$('thumb').innerHTML=''}
+async function photo(el){if(!el.files.length)return;try{let im=await createImageBitmap(el.files[0]),c=document.createElement('canvas'),k=Math.min(1,1024/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();pic=c.toDataURL('image/jpeg',.8);$('thumb').innerHTML='<img src="'+pic+'"><button onclick="removePhoto()">Убрать</button>'}catch{say('Не удалось открыть фото')}el.value=''}
+async function record(){
+if(rec?.state==='recording'){rec.stop();return}
+let btn=$('mic');btn.disabled=true
+try{stream=await navigator.mediaDevices.getUserMedia({audio:true});let chunks=[],r=rec=new MediaRecorder(stream);r.ondataavailable=e=>chunks.push(e.data)
+r.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());btn.disabled=true;btn.textContent='Распознаю…'
+try{let ctx=new AudioContext(),audio=await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());await ctx.close()
+let out=new OfflineAudioContext(1,Math.ceil(audio.duration*16000),16000),src=out.createBufferSource();src.buffer=audio;src.connect(out.destination);src.start()
+let pcm=Int16Array.from((await out.startRendering()).getChannelData(0),v=>Math.max(-1,Math.min(1,v))*32767)
+let a=await api('voice',pcm.buffer);if(!a.text)throw Error();$('msg').value=($('msg').value+' '+a.text).trim();voice=true}
+catch{say('Не удалось распознать речь')}finally{btn.textContent='◉ Голос';btn.disabled=false}}
+r.start();btn.textContent='■ Стоп';setTimeout(()=>{if(r.state==='recording')r.stop()},90000)
+}catch{stream?.getTracks().forEach(t=>t.stop());say('Нет доступа к микрофону')}finally{btn.disabled=false}}
+$('filter').innerHTML=opts(['Все события',...kinds]);$('msg').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!$('send').disabled)extract()}
+refresh().catch(()=>say('Не удалось загрузить ленту'));statusCheck();setInterval(statusCheck,60000)
+</script></html>

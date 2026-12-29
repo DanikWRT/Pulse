@@ -1,0 +1,70 @@
+"""Self-contained HTTP checks. No external model or existing diary required."""
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+root = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory() as temp:
+    env = {k:v for k,v in os.environ.items() if not k.startswith('RITM_')}
+    port = os.getenv('PULSE_TEST_PORT','18993')
+    env.update(RITM_DATA=temp, RITM_WEB_PORT=port)
+    server = subprocess.Popen([sys.executable,'-B',str(root/'app/portal.py')], env=env)
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    def request(path, obj=None, status=200, zone='UTC'):
+        data = obj if obj is None or isinstance(obj,bytes) else json.dumps(obj).encode()
+        req = urllib.request.Request('http://127.0.0.1:'+port+'/'+path,data,{'X-Ritm':'1','X-Zone':zone})
+        try:
+            with client.open(req,timeout=4) as resp:
+                assert resp.status==status
+                return json.loads(resp.read() or b'null')
+        except urllib.error.HTTPError as error:
+            if error.code!=status:raise
+    try:
+        for i in range(60):
+            if server.poll() is not None:raise RuntimeError('Server failed')
+            try:
+                request('feed',status=401)
+                break
+            except urllib.error.URLError:time.sleep(.1)
+        else: raise RuntimeError('Timeout')
+        key = (Path(temp)/'access').read_bytes().strip()
+        request('login',key,204)
+        code = request('pair',{})['code'].encode()
+        request('paired',code,204)
+        request('paired',code,403)
+        event=dict(kind='Вода',title='Тест',at='2026-01-01T22:00',end='',precision='точно',value=125,zone='')
+        entry=dict(source=str(uuid.uuid4()),mode='ручной',text='test',now=event['at'],events=[event])
+        request('save',entry)
+        request('save',entry)
+        feed=request('feed',zone='Europe/Moscow')
+        assert len(feed)==1 and feed[0]['at']=='2026-01-02T01:00'
+        request('treatment',dict(op='undo',source=entry['source']))
+        assert not request('feed')
+        item=dict(checked=True,med=dict(name='Демо',ingredient='Макет',form='таблетка',mg='100'),
+                  plan=True,start='2026-01-01',finish='2026-01-07',notes='',important=False,
+                  times=[dict(time='08:00',qty='1'),dict(time='20:00',qty='0.5')])
+        batch=dict(batch=str(uuid.uuid4()),zone='UTC',items=[item],reviewed=False)
+        request('rx-save',batch,400)
+        batch.update(reviewed=True,items=[item,item])
+        request('rx-save',batch,400)
+        board=dict(op='board',day=item['start'])
+        assert not request('treatment',board)['meds']
+        batch['items']=[item]
+        result=request('rx-save',batch)
+        assert result==request('rx-save',batch) and result['slots']==14
+        assert not request('feed')
+        assert not request('discover',{})['results']
+        request('logout',b'',204)
+        request('feed',status=401)
+        print('HTTP smoke OK')
+    finally:
+        server.terminate()
+        server.wait(timeout=10)

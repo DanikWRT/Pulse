@@ -1,0 +1,572 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ритм · Лента</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1060px;background:#f3f5f2;color:#163f39;font:15px/1.5 "Segoe UI",system-ui;padding:22px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}header{margin-bottom:26px}header b{font-size:26px;letter-spacing:-1px}nav{background:#e2ebe6;padding:4px;border-radius:28px}button,input,textarea,select,.file{font:inherit;color:inherit;border:0;background:#edf3ef;padding:10px 13px;border-radius:14px;max-width:100%;min-width:0}button,.file{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover,.file:hover{filter:brightness(.95)}button:disabled{opacity:.55}nav button{background:none;border-radius:25px;padding:8px 18px}.active,.main{background:#146956;color:white}.grid{display:grid;grid-template-columns:42% 1fr;gap:26px;align-items:start}aside{position:sticky;top:15px}section,article,dialog{background:white;border:1px solid #dfe7df;border-radius:23px;padding:20px;margin-bottom:14px;box-shadow:0 6px 22px #274d3e05}dialog{color:inherit;width:min(560px,97vw);margin:auto}dialog::backdrop{background:#16382e77}h1,h2,p{margin:0 0 12px}h1{font-size:25px;letter-spacing:-.7px}h2{font-size:18px}small,.muted,time{color:#60796f;font-size:13px}.composer{background:#123f37;color:white;border:0}.composer small{color:#c6e7dc}.composer textarea{background:#ffffff12;border:1px solid #ffffff29;color:white;resize:vertical;min-height:132px;width:100%;font-size:16px;margin:6px 0}.composer textarea::placeholder{color:#bdd5ce}.composer button,.file{background:#ffffff15;color:white;font-size:14px}.composer .main{background:#c3ef9b;color:#143f36;width:100%;margin-top:12px;font-size:16px}.wrap{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.wrap button{font-size:14px}.blue{background:#dceffc;color:#235d87}.peach{background:#fce5d8;color:#963e25}.purple{background:#ebe5fc;color:#644991}.tag{padding:4px 10px;border-radius:10px;font-size:13px;font-weight:600}.event{position:relative;margin:0 0 10px 17px;padding:14px 16px}.event:before{content:'';position:absolute;left:-23px;top:26px;width:9px;height:9px;border-radius:100%;background:#76ab98;outline:4px solid #f3f5f2}.line{border-left:1px solid #bfd4ca;margin-left:6px}article p{font-size:17px;font-weight:600;margin:8px 0;overflow-wrap:anywhere}details{font-size:14px;overflow-wrap:anywhere}summary{cursor:pointer;padding:7px 0;color:#517369}img{width:72px;height:72px;border-radius:12px;object-fit:cover;cursor:pointer}#viewer img{width:100%;height:auto;max-height:76vh;object-fit:contain}.plain{background:none;padding:6px;color:#527669;font-size:13px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}.fields label{min-width:0;font-size:13px}.fields input,.fields select,.wide{width:100%;font-size:16px}.wide{margin:6px 0}.map{text-align:center}.map svg{height:310px;max-width:100%}.map path,.map ellipse{cursor:pointer;stroke:white;stroke-width:1.4;fill:#9ac8b8}.map :is(path,ellipse):hover{fill:#217967}#notice{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);background:#193e39;color:white;padding:10px 16px;border-radius:16px;width:max-content;max-width:94%}#notice:empty{display:none}.bars{display:flex;gap:6px;align-items:end;height:145px}.bars div{flex:1;text-align:center;font-size:12px}.bars i{display:block;background:#7bbfa5;border-radius:8px;margin:4px 0}.empty{padding:32px;text-align:center}.empty svg{margin:10px auto 22px;display:block}button:active{transform:scale(.97)}
+@media(max-width:760px){body{padding:12px;max-width:530px}.grid{display:block}aside{position:static}section,dialog{padding:15px}header{margin-bottom:14px}nav button{padding:7px 12px}.composer textarea{min-height:94px}.fields{grid-template-columns:1fr}.row{gap:5px}.composer button,.file{padding:10px}.wrap button{padding:9px}h1{font-size:22px}}
+@media(max-width:760px){header{position:sticky;top:0;background:#f3f5f2;z-index:2;padding:6px 0}#patterns,#heading{scroll-margin-top:70px}#patterns select{font-size:14px;padding:8px}#patterns .row select{flex:1}body{overflow-wrap:anywhere}}.rx{padding:14px;border-radius:16px;background:#f6faf7;margin:12px 0;overflow-wrap:anywhere}.rx.flag{border-left:5px solid #d98439}.rx b{font-size:17px}#times input{width:44%;margin:4px 0}#undoBox{position:sticky;bottom:8px;z-index:5;background:#163f39;color:white;padding:13px;border-radius:16px;box-shadow:0 6px 26px #142b2540}#undoText{max-height:68px;overflow:auto;overflow-wrap:anywhere}#question{padding:12px 0}#question button{margin:4px}#remind{background:#ffdfb4}#prefs{font-size:14px}#tools button{flex:1;font-size:14px}#tools{margin-bottom:14px}button{overflow-wrap:anywhere}
+#modal[data-rx]{width:min(620px,96vw)}.rxSteps{display:flex;gap:4px;margin:6px 0 16px}.rxSteps span{background:#edf3ef;text-align:center;padding:8px 3px;flex:1;font-size:13px;border-radius:12px}.rxSteps .sel{background:#176859;color:white}
+.rxThumb{position:relative;display:grid;gap:2px}.rxThumb button{position:absolute;right:0;top:0;padding:4px 9px;border-radius:10px;background:white}
+.rxSource{display:flex;gap:12px;margin:10px 0;align-items:flex-start;font-size:14px;white-space:pre-line}.rxSource img{flex:none;object-fit:contain;background:white}.rxSource div{min-width:0;overflow-wrap:anywhere}
+.rxWarn{font-size:14px;background:#fff0d6;padding:10px;border-radius:12px;color:#754619}
+#modal[data-rx] .file{background:#e2eee8;color:#175d4e;flex:1;padding:12px;text-align:center}
+#modal[data-rx] label{font-size:14px}#modal[data-rx] input:not([type=checkbox]),#modal[data-rx] select,#modal[data-rx] textarea{background:white;border:1px solid #d5e0d9}
+#modal[data-rx] input[type=checkbox]{accent-color:#176859;width:19px;height:19px;vertical-align:middle}
+#modal[data-rx] img{cursor:zoom-in}.rxTime input{width:42%;margin:3px 0}.rxTime button{flex:none}
+#modal[data-rx] #error{overflow-wrap:anywhere}#modal[data-rx] .rx input:disabled,#modal[data-rx] select:disabled{background:#e9efeb}
+#viewer{width:min(1000px,96vw)}#viewer img{cursor:zoom-out;max-height:none;object-fit:contain}
+</style>
+<header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><nav><button id="timeline" class="active" onclick="switchTab(false)">Лента</button><button id="stats" onclick="switchTab(true)">Динамика</button></nav></header>
+<button id="prefs" class="wide" onclick="settings()">Вход и настройки</button><div class="row" id="tools"><button class="main" onclick="plan(local().slice(0,10))">План лечения</button><button onclick="pairing()">Подключить устройство</button></div><button hidden id="remind" class="wide" onclick="plan(local().slice(0,10))"></button><div class="grid"><aside>
+<section class="composer"><div class="row"><small id="status">Подключение…</small><button onclick="example()">Пример</button></div>
+<h1>Как прошёл день?</h1>
+<textarea id="msg" placeholder="Напишите или наговорите, что ели, как спали и что чувствуете…"></textarea>
+<div id="question" hidden><strong id="askText" role="status"></strong><p>Ответьте кнопкой «Голос» или текстом.</p><input id="reply" class="wide" placeholder="Ответ" onkeydown="if(event.key==='Enter'&&this.value.trim())spoken(this.value)"><button id="respond" onclick="if($('reply').value.trim())spoken($('reply').value)">Ответить</button><button hidden id="medGo" onclick="clearVoice();plan(local().slice(0,10))">Открыть план</button><button onclick="clearVoice()">Изменить текст</button><button onclick="cancelSpoken()">Отмена</button></div><div id="thumb"></div><div class="row"><button id="mic" style="background:#b8e898;color:#173c36;font-size:16px" onclick="record()">◉ Голос</button><label class="file">＋ Фото<input hidden type="file" accept="image/*" onchange="photo(this)"></label><button onclick="manual()">Вручную</button></div>
+<button class="main" id="send" onclick="extract()">Разобрать с Qwen →</button><small style="display:block;margin-top:8px">Для голоса доступно автосохранение с отменой. Текст и фото можно проверить перед записью.</small><small id="hint" role="status"></small></section>
+<section><div class="row"><h2>Быстро добавить</h2><small id="water"></small></div><div class="wrap"><button class="blue" onclick="quick(150)">+150 мл</button><button class="blue" onclick="quick(250)">+250 мл</button><button class="blue" onclick="quick(500)">+500 мл</button></div><div class="wrap"><button class="purple" onclick="sleepForm()">☾ Сон</button><button class="peach" onclick="mapOpen(false)">Карта тела</button><button onclick="mood()">Самочувствие</button><button onclick="dailyOpen()">Жареное за день</button></div></section>
+<small>Текст, фото и голос обрабатывают настроенные на сервере сервисы.</small> <button class="plain" onclick="logout()">Выйти</button></aside>
+<main><button class="wide main" onclick="insights()">✦ Найти закономерности за всё время</button><button class="wide" id="openHistory" onclick="patterns()">История до события · 7 / 14 дней</button><section id="patterns" hidden>
+<div class="row"><h2>Что было до события?</h2><button class="plain" onclick="closePatterns()">Закрыть ×</button></div>
+<label>Дата эпизода<input class="wide" type="date" id="target"></label>
+<label>Симптом или часть названия<input class="wide" id="focusTerm" placeholder="Например, живот или горло"></label>
+<label>Что сравниваем<select id="factor" class="wide"><option value="sleep">Сон · часы за ночь</option><option value="rest">Подъём · оценка от 1 до 5</option><option value="fried">Питание · дни с жареным</option></select></label>
+<div class="row"><select id="interval" class="wide"><option value="7">За 7 дней</option><option value="14">За 14 дней</option></select><select id="gap" class="wide"><option value="0">До события</option><option value="7">Пропустить 7 дней</option><option value="14">Пропустить 14 дней</option></select></div>
+<button class="main wide" onclick="analyse()">Сравнить периоды</button><button class="wide" onclick="scan()">Проверить все 18 сочетаний</button>
+<div id="result" aria-live="polite"></div>
+<details><summary>Как считаются данные</summary>
+Дата события исключена. Пропуск сдвигает окно назад. Сравнение идёт с таким же предыдущим периодом. Для сна берём самый длинный интервал по дате подъёма, для пробуждения — среднюю оценку дня. Для жареного учитываем только ваши отметки за день. Точки возле дат обозначают возможные упоминания в еде, включая отрицания. Нажмите дату, чтобы проверить.<br><br>
+Для среднего нужны 6 из 7 или 12 из 14 дней. Для повторений нужны хотя бы три неперекрывающихся окна перед эпизодами и три перед отметками 0/10 по этому же запросу. Учитываются только симптомы с оценкой и временем. Близкие повторные оценки боли пропускаются. Дни с нулём рядом с эпизодом исключены. Это фильтр для обзора записей, а не проверка статистической значимости. Пропуски и другие факторы могут исказить сравнение.</details></section>
+<div class="row"><h1 id="heading">Лента событий</h1><select id="filter" onchange="render()"></select></div>
+<input class="wide" type="search" id="search" placeholder="Поиск по записям и участкам тела" oninput="render()"><div id="chart"></div><div id="feed"></div></main></div>
+<div hidden id="undoBox"><div class="row"><div id="undoText"></div><button onclick="undoSaved()">Отменить</button><button onclick="$('undoBox').hidden=true">×</button></div></div><dialog id="modal"></dialog><dialog id="viewer" onclick="this.close()"></dialog><div id="notice"></div>
+<script>
+let rxPhotos=[],rxDraft=null,rxBusy=false,rxSaving=false,rxBatch='',rxZone=''
+const rxForms=['таблетка','капсула','пилюля','пакетик','мл','капля','единица']
+const rxNorm=s=>String(s||'').trim().toLowerCase().replaceAll('ё','е').replace(/\s+/g,' ')
+const rxFields=['name','form','mg','ingredient','alias']
+const rxAdd=(d,n)=>{if(!d||!Number.isInteger(+n)||+n<1||+n>730)return '';let x=new Date(d+'T12:00Z');x.setUTCDate(x.getUTCDate()+Number(n)-1);return x.toISOString().slice(0,10)}
+function rxShow(stage,content){
+ panel('Импорт плана',`<div class="rxSteps">${['Фотографии','Проверка','Итог'].map((s,i)=>'<span class="'+(stage===i+1?'sel':'')+'">'+s+'</span>').join('')}</div>`+content)
+ $('modal').dataset.rx=stage;$('modal').scrollTop=0
+}
+function rxReset(){rxPhotos=[];rxDraft=null;rxBatch='';rxZone='';$('modal').removeAttribute('data-rx')}
+function rxExit(){if(rxBusy||rxSaving)return;if((rxPhotos.length||rxDraft)&&!confirm('Очистить черновик и фотографии?'))return;rxReset();plan()}
+function rxResume(){if(rxBusy||rxSaving)return say('Обработка ещё идёт');if(rxDraft)rxEdit();else rxStart()}
+function rxStart(){
+ rxShow(1,`<p>Сначала добавьте назначение. Упаковки помогут сверить препарат и количество вещества.</p>
+ ${[['rx','Назначение врача'],['pack','Упаковки препаратов']].map(([kind,label])=>`<section class="rx"><h2>${label}</h2><div class="wrap">
+ ${rxPhotos.map((p,i)=>p.kind===kind?`<div class="rxThumb"><img alt="Фото ${i+1}" onclick="zoom(this)" src="${p.pic}"><small>№ ${i+1} ${p.items?'✓':''}</small><button aria-label="Убрать фото ${i+1}" onclick="rxRemove(${i})">×</button></div>`:'').join('')}</div>
+ <div class="row"><label class="file">Снять фото<input hidden type="file" capture="environment" accept="image/*" onchange="rxFiles(this,'${kind}')"></label><label class="file">Выбрать файлы<input hidden type="file" multiple accept="image/*" onchange="rxFiles(this,'${kind}')"></label></div></section>`).join('')}
+ <small>До 8 фото. Закройте личные данные перед съёмкой. Ритм отправит снимки настроенной модели, в базу попадут только проверенные поля. Черновик исчезнет при перезагрузке.</small>
+ <p id="rxProgress" role="status">${rxPhotos.map((p,i)=>p.error?'Фото № '+(i+1)+' · '+esc(p.error):'').filter(Boolean).join('<br>')}</p>
+ <button class="main wide" id="rxRead" onclick="rxRead()" ${rxBusy||!rxPhotos.length?'disabled':''}>${rxBusy?'Обработка…':rxPhotos.some(p=>p.error)?'Повторить для непрочитанных фото':'Разобрать с Qwen'}</button>
+ ${rxDraft?'<button class="wide" onclick="rxEdit()">Вернуться к черновику</button>':''}
+ <button class="plain" onclick="rxExit()">Отменить импорт</button>`)
+}
+function rxInvalidate(){if(rxDraft&&!confirm('Изменение фотографий сбросит правки в карточках. Продолжить?'))return false;rxDraft=null;return true}
+function rxRemove(i){if(!rxBusy&&rxInvalidate()){rxPhotos.splice(i,1);rxStart()}}
+async function rxFiles(input,kind){
+ let files=Array.from(input.files);input.value=''
+ if(!files.length||rxBusy)return
+ if(rxPhotos.length+files.length>8){$('error').textContent='Можно добавить до восьми фото.';return}
+ if(!rxInvalidate())return
+ rxBusy=true;rxStart()
+ let failed=0
+ for(let f of files){
+  try{
+   let im=await createImageBitmap(f),c=document.createElement('canvas'),k=Math.min(1,1900/Math.max(im.width,im.height))
+   c.width=Math.round(im.width*k);c.height=Math.round(im.height*k)
+   let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);im.close()
+   let pic=c.toDataURL('image/jpeg',.91)
+   if(pic.length>5500000)pic=c.toDataURL('image/jpeg',.78)
+   if(!rxPhotos.some(p=>p.pic===pic&&p.kind===kind))rxPhotos.push({kind,pic})
+  }catch{failed++}
+ }
+ rxBusy=false;if(!$('modal').open||$('modal').dataset.rx!=='1')return;rxStart()
+ if(failed)$('error').textContent='Не удалось прочитать фото. Попробуйте JPEG или PNG.'
+}
+async function rxRead(){
+ if(rxBusy||!rxPhotos.length)return
+ rxBusy=true;rxStart()
+ try{
+  for(let [i,p] of rxPhotos.entries()){
+   if(p.items)continue
+   if($('rxProgress'))$('rxProgress').textContent='Qwen читает фото '+(i+1)+' из '+rxPhotos.length+'…'
+   try{p.items=(await api('rx-read',{kind:p.kind,pic:p.pic})).items;p.error=''}catch(e){p.error=e.message}
+  }
+ }finally{rxBusy=false}
+ if(!$('modal').open||!$('rxProgress'))return
+ if(rxPhotos.some(p=>!p.items)){rxStart();return}
+ if(!rxDraft)rxAssemble()
+ rxEdit()
+}
+function rxBlank(){return {name:'',form:'',mg:'',ingredient:'',alias:'',start:'',finish:'',days:'',notes:'',times:[],refs:[],warnings:[],plan:true,existing:'',important:false,complex:false,checked:false}}
+function rxAssemble(){
+ rxDraft=[];rxBatch=crypto.randomUUID();rxZone=tz()
+ const parts=rxPhotos.flatMap((p,i)=>p.items.map(x=>({...x,index:i,kind:p.kind})))
+ let packs=parts.filter(p=>p.kind==='pack'),taken=new Set()
+ function build(x,pack=null){
+  let b=rxBlank();b.plan=x.kind==='rx'&&!x.complex;b.complex=!!x.complex
+  b.refs=[x,...(pack?[pack]:[])];b.warnings=b.refs.map(z=>z.warning).filter(Boolean)
+  b.notes=x.notes;b.start=x.start;b.days=x.days;b.finish=x.finish||rxAdd(x.start,x.days);b.times=x.times.map(t=>({...t}));b.frequency=x.freq
+  if(b.plan&&!b.times.length)b.times.push({time:'',qty:''})
+  if(x.days&&x.finish&&x.start&&rxAdd(x.start,x.days)!==x.finish){b.warnings.push('Даты расходятся с длительностью. Сверьте окончание курса.');b.finish=''}
+  for(let key of rxFields){
+   b[key]=x[key]||pack?.[key]||''
+   if(key!=='name'&&pack?.[key]&&x[key]&&rxNorm(x[key])!==rxNorm(pack[key])){
+    b.warnings.push('Расхождение на фото · '+x[key]+' и '+pack[key]+'. Сверьте данные вручную.');b[key]=''
+   }
+  }
+  if(x.kind==='rx'&&!pack&&packs.length)b.warnings.push('Упаковка не сопоставлена однозначно. Проверьте название и состав.')
+  if(!b.plan&&x.kind==='pack')b.warnings.push('Отдельная упаковка. Добавится только в справочник, если вы её выберете.')
+  b.include=x.kind==='rx'||!parts.some(z=>z.kind==='rx')
+  let matches=boardData.meds.filter(m=>rxNorm(m.name)===rxNorm(b.name))
+  if(matches.length){
+   b.warnings.push('Есть совпадение в справочнике. Выберите его после сверки или уточните название нового препарата.')
+   if(!b.plan)b.include=false
+  }
+  rxDraft.push(b)
+ }
+ for(let x of parts.filter(p=>p.kind==='rx')){
+  let matches=packs.filter(p=>p.name&&rxNorm(p.name)===rxNorm(x.name))
+  let p=matches.length===1?matches[0]:null
+  if(p)taken.add(p)
+  build(x,p)
+ }
+ for(let x of packs)if(!taken.has(x))build(x)
+}
+function rxRef(ref){
+ return `<div class="rxSource"><img onclick="zoom(this)" alt="Фото ${ref.index+1}" src="${rxPhotos[ref.index].pic}"><div><small>${ref.kind==='pack'?'Упаковка':'Назначение'} № ${ref.index+1}</small><br>${esc(ref.quote||'Текст не распознан')}<br><small>${esc([ref.name,ref.form,ref.ingredient,ref.mg?ref.mg+' мг':''].filter(Boolean).join(' · '))}</small></div></div>`
+}
+function rxInput(i,key,label,type='text',extra=''){
+ let b=rxDraft[i]
+ return `<label>${label}<input ${extra} class="wide" type="${type}" value="${esc(b[key])}" oninput="rxSet(${i},'${key}',this.value)" ${b.existing&&rxFields.includes(key)?'disabled':''}></label>`
+}
+function rxSet(i,k,v){
+ let b=rxDraft[i];b[k]=v;b.checked=false
+ if((k==='start'||k==='days')&&b.days){
+  b.finish=rxAdd(b.start,b.days)
+  $('rxCard'+i).querySelectorAll('input[type=date]')[1].value=b.finish
+ }
+ if(k==='finish'){b.days='';$('rxDays'+i).value=''}
+}
+function rxExisting(i,id){
+ let b=rxDraft[i]
+ if(id&&!b.existing)b.newMed=Object.fromEntries(rxFields.map(k=>[k,b[k]]))
+ let m=id?medName(id):b.newMed
+ if(m)for(let k of rxFields)b[k]=m[k]||''
+ b.existing=id;rxEdit(i)
+}
+function rxCard(b,i){
+ return `<section id="rxCard${i}" class="rx">
+ <label><input type="checkbox" ${b.include?'checked':''} onchange="rxDraft[${i}].include=this.checked;rxEdit(${i})"> <strong>${i+1}. ${esc(b.name||'Уточните название')}</strong></label>
+ ${b.refs.map(rxRef).join('')}
+ ${b.warnings.map(x=>'<p class="rxWarn">'+esc(x)+'</p>').join('')}
+ ${b.include?`
+ <label>Справочник<select class="wide" onchange="rxExisting(${i},this.value)"><option value="">Создать препарат</option>${boardData.meds.map(m=>`<option value="${m.id}" ${m.id===b.existing?'selected':''}>${esc(m.name)} · ${m.mg} мг · ${esc(m.form)}</option>`).join('')}</select></label>
+ ${rxInput(i,'name','Название','text','required maxlength="90"')}
+ ${rxInput(i,'alias','Короткое имя для голоса','text','maxlength="90"')}
+ ${rxInput(i,'ingredient','Действующее вещество','text','required maxlength="90"')}
+ <div class="fields"><label>Одна единица<select class="wide" required onchange="rxSet(${i},'form',this.value)" ${b.existing?'disabled':''}><option value="">Выберите</option>${opts(rxForms,b.form)}</select></label>
+ ${rxInput(i,'mg','Мг на единицу','number','required min="0.00001" step="any"')}</div>
+ <label><input type="checkbox" ${b.plan?'checked':''} ${b.complex?'disabled':''} onchange="rxDraft[${i}].plan=this.checked;if(this.checked&&!rxDraft[${i}].times.length)rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})"> Ежедневный курс</label>
+ ${b.plan?`
+ <div class="fields">${rxInput(i,'start','Первый день','date','required')}${rxInput(i,'finish','Последний день','date','required')}</div>
+ ${rxInput(i,'days','Дней · вычислит последнюю дату','number','min="1" max="730" id="rxDays'+i+'"')}
+ <p><small>Время и количество единиц на один приём${b.frequency?' · распознано раз в день: '+b.frequency:''}</small></p>
+ ${b.times.map((t,j)=>`<div class="row rxTime"><input aria-label="Часы" type="time" required value="${esc(t.time)}" oninput="rxDraft[${i}].times[${j}].time=this.value"><input aria-label="Количество единиц" placeholder="Единиц" type="number" step="any" min="0.00001" required value="${esc(t.qty)}" oninput="rxDraft[${i}].times[${j}].qty=this.value"><button type="button" aria-label="Убрать время" onclick="rxDraft[${i}].times.splice(${j},1);rxEdit(${i})">×</button></div>`).join('')}
+ <button type="button" class="wide" onclick="rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})" ${b.times.length>=12?'disabled':''}>＋ Время</button>
+ <label>Указания врача<textarea class="wide" maxlength="300" oninput="rxSet(${i},'notes',this.value)">${esc(b.notes)}</textarea></label>
+ <label><input type="checkbox" ${b.important?'checked':''} onchange="rxSet(${i},'important',this.checked)"> Особо важный приём</label>`:''}`:''}</section>`
+}
+function rxEdit(i){
+ if(rxBusy||!rxDraft)return
+ rxShow(2,`<p>Сверьте поля с оригиналами. Нажмите снимок, чтобы увеличить. Снимите галочку у лишних карточек.</p>
+ <div class="wrap">${rxPhotos.map((p,k)=>`<img alt="Снимок ${k+1}" onclick="zoom(this)" src="${p.pic}">`).join('')}</div>
+ <small>Поддерживаются ежедневные схемы и одно вещество на препарат. Неясные поля заполните только по назначению. Пустое время не создаёт напоминаний.</small>
+ <form onsubmit="rxPreview(event)">${rxDraft.map(rxCard).join('')}
+ <button type="button" class="wide" onclick="rxDraft.push({...rxBlank(),include:true,times:[{time:'',qty:''}]});rxEdit(rxDraft.length-1)">＋ Пропущенный препарат</button>
+ <button class="main wide">Проверить итог</button></form>
+ <button class="wide" onclick="rxStart()">К фотографиям</button>`)
+ if(i!=null)$('rxCard'+i)?.scrollIntoView({block:'start'})
+}
+function rxPreview(ev){
+ ev.preventDefault()
+ let included=rxDraft.filter(x=>x.include)
+ if(!included.length){$('error').textContent='Выберите хотя бы одну карточку';return}
+ for(let b of included){
+  let msg=''
+  if(!b.name.trim()||!b.ingredient.trim())msg='Проверьте название и вещество.'
+  else if(b.existing&&!b.plan)msg='Этот препарат уже в справочнике. Уберите галочку или добавьте курс.'
+  else if(!b.existing&&boardData.meds.some(m=>rxNorm(m.name)===rxNorm(b.name)))msg='Выберите существующий препарат в справочнике или укажите отличающееся название.'
+  else if(b.plan){
+   if(b.finish<b.start||b.finish>rxAdd(b.start,730))msg='Проверьте даты курса.'
+   else if(!b.times.length||new Set(b.times.map(x=>x.time)).size!==b.times.length)msg='Укажите хотя бы один приём и разные часы.'
+   else if(boardData.plans.some(p=>p.med===b.existing&&p.start<=b.finish&&b.start<=p.finish))msg='Курс пересекается с уже сохранённым.'
+   b.times.sort((a,b)=>a.time.localeCompare(b.time))
+  }
+  if(msg){$('error').textContent=b.name+' · '+msg;return}
+ }
+ let summary=included.map((b,i)=>{
+  let days=Math.round((Date.parse(b.finish)-Date.parse(b.start))/86400000)+1
+  return `<section class="rx"><h2>${esc(b.name)}</h2>${b.refs.map(rxRef).join('')}${b.warnings.map(s=>'<p class="rxWarn">'+esc(s)+'</p>').join('')}
+  <p>${esc(b.ingredient)} · ${esc(b.mg)} мг / ${esc(b.form)}</p>
+  ${b.plan?`<strong>${esc(b.start)} — ${esc(b.finish)}</strong><p>Дней · ${days} · Приёмов · ${days*b.times.length}</p>
+  ${b.times.map(t=>`<p>${esc(t.time)} · ${esc(t.qty)} × ${esc(b.mg)} мг = <b>${+(Number(t.qty)*Number(b.mg)).toFixed(10)} мг</b></p>`).join('')}
+  ${b.frequency&&b.frequency!==b.times.length?'<p class="rxWarn">Число приёмов изменено относительно распознанной частоты.</p>':''}
+  <p>${esc(b.notes)} ${b.important?'⚑ Важно':''}</p>`:'<p>Только справочник, без расписания</p>'}
+  <label><input required type="checkbox" id="rxOK${i}"> Сверено с оригиналом</label></section>`
+ }).join('')
+ rxShow(3,`<p>Часовой пояс · ${esc(rxZone)}. Проверьте количество препаратов, часы и дозировки. Записей о фактическом приёме создано не будет.</p><form onsubmit="rxCommit(event)">${summary}<button type="button" class="wide" onclick="rxEdit()">Исправить</button><button id="rxSave" class="main wide">Сохранить · ${included.length}</button></form>`)
+}
+async function rxCommit(ev){
+ ev.preventDefault();if(rxSaving)return
+ rxSaving=true;$('rxSave').disabled=true
+ const items=rxDraft.filter(x=>x.include).map((b,i)=>({med:Object.fromEntries(rxFields.map(k=>[k,b[k]])),existing:b.existing,plan:b.plan,start:b.start,finish:b.finish,times:b.times,notes:b.notes,important:b.important,complex:b.complex,checked:$('rxOK'+i).checked}))
+ try{
+  let res=await api('rx-save',{zone:rxZone,batch:rxBatch,reviewed:true,items})
+  rxReset();reminder()
+  panel('План сохранён',`<p>Новых препаратов · ${res.created}</p><p>Курсов · ${res.plans} · Запланировано приёмов · ${res.slots}</p><button class="wide main" onclick="plan('${res.first||local().slice(0,10)}')">Открыть план</button>`)
+ }catch(e){$('error').textContent=e.message;if($('rxSave'))$('rxSave').disabled=false}finally{rxSaving=false}
+}
+
+
+
+let planDay='',boardData=null,pendingVoice=null,busyVoice=false,undoGroup='',medRefresh=0
+const medAPI=(op,args={})=>api('treatment',{op,...args})
+const medName=id=>boardData.meds.find(m=>m.id===id)||{name:'Препарат из архива',form:'единица'}
+const panel=(title,html)=>show('<div class="row"><h2>'+esc(title)+'</h2>'+closeBtn+'</div>'+html)
+async function pairing(){
+ let a=await api('pair',{})
+ panel('Подключить устройство',`<p>На другом устройстве откройте <b>${esc(location.origin)}/</b> в этой сети Wi-Fi. Введите код</p><p style="font-size:35px;font-weight:700;letter-spacing:4px;text-align:center;background:#e6f4ea;padding:14px;border-radius:20px">${a.code.slice(0,4)} ${a.code.slice(4)}</p>
+ <p>Действует 5 минут для одного входа. На устройстве откроется весь ваш дневник. Не сообщайте код другим людям.</p><small>На новом устройстве потребуется доверие к сертификату сервера. Если устройство потеряно, завершите остальные сеансы.</small><button class="wide" onclick="revokeOthers()">Завершить остальные сеансы</button>`)
+}
+async function revokeOthers(){if(confirm('Выйти из дневника на всех других устройствах и отменить код?')){await api('revoke',{});$('modal').close();say('Остальные сеансы завершены')}}
+function saved(source,description){
+ undoGroup=source
+ $('undoText').textContent=description;$('undoBox').hidden=false
+}
+async function undoSaved(){
+ if(!undoGroup)return
+ try{await medAPI('undo',{source:undoGroup});undoGroup='';$('undoBox').hidden=true;await refresh();say('Запись отменена')}catch(e){say(e.message)}
+}
+function clearVoice(){
+ pendingVoice=null;voice=false;startVoice=null;$('question').hidden=true;$('reply').value='';$('hint').textContent='';$('msg').readOnly=false;$('send').disabled=false
+}
+function cancelSpoken(){clearVoice();$('msg').value='';say('Запись отменена')}
+function askSpoken(q,manual=false){
+ $('question').hidden=false;$('askText').textContent=q;$('reply').value='';$('reply').hidden=manual;$('respond').hidden=manual;$('medGo').hidden=!manual;$('send').disabled=true;$('msg').readOnly=true
+ $('hint').textContent='Пока ничего не сохранено'
+}
+async function spoken(answer=''){
+ if(busyVoice)return
+ if(!pendingVoice){
+  if(!$('msg').value.trim())return;
+  let d=source([],'голос + LLM',$('msg').value.trim(),pic)
+  d.now=local(startVoice||new Date());d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15}
+  pendingVoice=d
+ }else if(answer.trim()){pendingVoice.text+='\n'+answer.trim()}
+ let d=pendingVoice
+ busyVoice=true;$('send').disabled=true;$('mic').disabled=true;$('msg').readOnly=true;$('question').hidden=true;$('hint').textContent='Разбираю…'
+ try{
+  let a=await api('spoken',d)
+  if(a.cancel)return cancelSpoken()
+  if(a.manual)return askSpoken(a.manual,true)
+  if(a.question)return askSpoken(a.question)
+  let summary
+  if(a.dose){
+   let result=await medAPI('take',a.dose)
+   summary=result.title
+  }else{
+   d.events=a.events
+   await api('save',d)
+   summary=d.events.map(e=>e.title+(e.kind==='Вода'&&e.value?' · '+e.value+' мл':'')).join(' · ')
+  }
+  clearVoice();$('msg').value='';removePhoto();saved(d.source,summary)
+  refresh().catch(()=>say('Обновите ленту'))
+ }catch(e){askSpoken(e.message+' Проверьте ленту перед повтором.',true)}
+ finally{busyVoice=false;$('mic').disabled=false}
+}
+function moveDay(i){
+ let d=new Date(planDay+'T12:00Z');d.setUTCDate(d.getUTCDate()+i);plan(d.toISOString().slice(0,10))
+}
+function timeRow(time='',qty=''){
+ return `<div class="row"><input aria-label="Время" required type="time" value="${time}"><input type="number" step="any" min=".00001" required placeholder="Кол-во" aria-label="Количество единиц" value="${qty}"><button type="button" onclick="this.parentNode.remove()">×</button></div>`
+}
+function newMed(){
+ panel('Добавить препарат',`<form onsubmit="addMed(event)">
+ <label>Название с упаковки<input class="wide" name="label" maxlength="90" required placeholder="Название и дозировка"></label>
+ <label>Короткое имя для голоса<input class="wide" name="alias" maxlength="90" placeholder="Например, магний хелат"></label>
+ <label>Действующее вещество<input class="wide" name="substance" maxlength="90" required></label>
+ <label>Единица<select class="wide" name="unit">${opts(['таблетка','капсула','пилюля','пакетик','мл','капля','единица'])}</select></label>
+ <label>Мг действующего вещества в одной единице<input class="wide" required name="strength" type="number" step="any" min=".00001"></label>
+ <small>Используйте количество указанного вещества из назначения или инструкции. Для нескольких веществ учитывается только введённое. Не указывайте массу всей таблетки вместо действующего вещества.</small>
+ <button class="wide main">Сохранить в справочник</button></form><button class="wide" onclick="plan()">Назад</button>`)
+}
+async function addMed(ev){
+ ev.preventDefault();let f=ev.target.elements
+ try{let a=await medAPI('med',{name:f.label.value,alias:f.alias.value,form:f.unit.value,ingredient:f.substance.value,mg:f.strength.value});await updatePlan();panel('Сохранено',`<button class="wide main" onclick="newCourse('${a.id}')">Добавить расписание</button><button class="wide" onclick="plan()">Пока без расписания</button>`)}catch(e){$('error').textContent=e.message}
+}
+function newCourse(mid){
+ let m=medName(mid)
+ panel('План · '+m.name,`<form onsubmit="addCourse(event,'${mid}')">
+ <small>${esc(m.ingredient)} · ${m.mg} мг / ${esc(m.form)} · ${esc(tz())}</small>
+ <div class="fields"><label>С даты<input name="first" type="date" required value="${planDay}"></label><label>По дату включительно<input name="last" type="date" required value="${planDay}"></label></div>
+ <p>Время и количество единиц на приём, ежедневно</p><div id="times">${timeRow()}</div>
+ <button type="button" class="wide" onclick="$('times').insertAdjacentHTML('beforeend',timeRow())">＋ Время приёма</button>
+ <label><input type="checkbox" name="important"> Особенно важно не пропустить</label>
+ <textarea name="notes" class="wide" maxlength="300" placeholder="Указания врача, в том числе при пропуске"></textarea>
+ <small>План закрепляется за выбранным часовым поясом. Приложение не меняет назначение и не рассчитывает компенсацию.</small>
+ <button class="wide main">Создать расписание</button></form><button class="wide" onclick="plan()">Назад</button>`)
+}
+async function addCourse(ev,med){
+ ev.preventDefault();let f=ev.target.elements,times=[...$('times').children].map(r=>({time:r.children[0].value,qty:r.children[1].value}))
+ try{await medAPI('course',{med,times,start:f.first.value,finish:f.last.value,important:f.important.checked,notes:f.notes.value});await plan(f.first.value)}catch(e){$('error').textContent=e.message}
+}
+async function updatePlan(){
+ if(!planDay)planDay=local().slice(0,10)
+ boardData=await medAPI('board',{day:planDay})
+}
+async function reminder(){
+ let day=local().slice(0,10)
+ try{
+ let b=await medAPI('board',{day}),due=b.slots.filter(s=>s.status==='due'),next=b.slots.find(s=>s.status==='later')
+ $('remind').textContent=due.length?'Не отмечено · '+due.length+' — '+due.map(s=>s.at+(s.important?' ⚑':'')).join(', '):next?'Следующий приём в '+next.at:''
+ $('remind').hidden=!due.length&&!next
+ }catch{}
+}
+async function plan(day=planDay||local().slice(0,10)){
+ planDay=day;await updatePlan()
+ let b=boardData
+ panel('План лечения',`<button class="main wide" style="margin-bottom:14px" onclick="rxResume()">${rxDraft||rxPhotos.length?'Продолжить импорт по фото':'Импорт по фото · Qwen'}</button><div class="row"><button onclick="moveDay(-1)">‹</button><input type="date" value="${day}" onchange="if(this.value)plan(this.value)"><button onclick="moveDay(1)">›</button><button onclick="plan(local().slice(0,10))">Сегодня</button></div>
+ <p><small>Приёмы указаны в поясе курса. Напоминания на странице работают, пока дневник открыт.</small></p>
+ ${b.slots.map((s,i)=>{
+ let m=medName(s.med),label={taken:'Принято',skip:'Пропущено',later:'По плану',missed:'Нет отметки',due:'Время прошло'}[s.status]
+ return `<section class="rx ${s.important?'flag':''}"><strong>${s.at} · ${esc(m.name)}</strong><br><small>${s.original!==s.at?'Перенос с '+s.original+' · ':''}${esc(s.tz)} · ${label}</small>
+ <p>План · ${s.qty} × ${m.mg} мг${s.important?' · ⚑ Важно':''}</p>
+ ${s.notes?'<p>'+esc(s.notes)+'</p>':''}
+ ${s.important&&['missed','skip','due'].includes(s.status)?'<p>Проверьте назначение врача на случай пропуска. Доза не переносится автоматически.</p>':''}
+ ${s.event?`<p>Факт · ${s.logged.slice(-5)} · ${s.actual} × ${m.mg} = ${s.mg} мг</p><button onclick="reverseTake('${s.source}')">Отменить отметку</button>`:s.skipped?`<button onclick="slotAction('restore',${i})">Отменить пропуск</button>`:`<div class="wrap">${day<=b.plans.find(p=>p.id===s.course).today?`<button class="main" onclick="takeForm('${s.med}',${i})">Отметить приём</button>`:''}<button onclick="slotAction('skip',${i})">Пропустить</button>${s.status!=='missed'?`<button onclick="moveForm(${i})">Перенести</button>`:''}</div>`}
+ </section>`
+ }).join('')||'<p>На эту дату приёмов нет.</p>'}
+ <h2>Принято за день</h2><small>${esc(tz())}</small>
+ ${Object.entries(b.totals).map(([k,v])=>'<p>'+esc(medName(k).name)+' · '+esc(medName(k).ingredient)+' · <b>'+v+' мг</b></p>').join('')||'<p>Нет отметок о приёме</p>'}
+ <h2>Справочник</h2><button class="wide main" onclick="newMed()">＋ Добавить препарат</button>
+ ${b.meds.map(m=>`<section class="rx"><b>${esc(m.name)}</b><p>${esc(m.ingredient)} · ${m.mg} мг / ${esc(m.form)}</p><small>Голосом · ${esc(m.alias||m.name)}</small><div class="wrap"><button onclick="newCourse('${m.id}')">＋ Курс</button><button onclick="takeForm('${m.id}',-1)">Разовый приём</button><button onclick="archiveMed('${m.id}')">В архив</button></div></section>`).join('')}
+ <h2>Курсы</h2>${b.plans.map(p=>`<section class="rx"><b>${esc(medName(p.med).name)}</b><p>${p.start} — ${p.finish}</p><small>Назначено ${p.counts.total} · принято ${p.counts.taken} · пропущено ${p.counts.skipped} · без отметки ${p.counts.missing}</small><p>Осталось по плану · ${p.counts.total-p.counts.taken-p.counts.skipped-p.counts.missing}</p>${p.finish>=p.today?`<button onclick="stopPlan('${p.id}','${p.today}')">Отменить будущие приёмы</button>`:''}</section>`).join('')}
+ `)
+ reminder()
+}
+function moveForm(i){let s=boardData.slots[i];panel('Перенос в пределах дня',`<p>${s.day} · ${esc(s.tz)}</p><input type="time" id="newTime" value="${s.at}"><button class="wide main" onclick="slotAction('move',${i},$('newTime').value)">Перенести</button><button class="wide" onclick="plan()">Назад</button>`)}
+async function slotAction(op,i,time){try{await medAPI(op,{id:boardData.slots[i].id,time});await plan()}catch(e){$('error').textContent=e.message}}
+async function archiveMed(id){if(!confirm('Скрыть препарат из справочника? Записи останутся в дневнике.'))return;try{await medAPI('archive',{id});await plan()}catch(e){alert(e.message)}}
+async function stopPlan(id,day){let from=prompt('Отменить оставшиеся приёмы начиная с даты ГГГГ-ММ-ДД',day);if(!from)return;try{await medAPI('stop',{id,from});await plan()}catch(e){alert(e.message)}}
+async function reverseTake(source){if(confirm('Убрать отметку о приёме из дневника?')){await medAPI('undo',{source});await refresh();await plan()}}
+function takeForm(mid,i){
+ let s=boardData.slots[i],m=medName(mid),date=local()
+ let at=s?planDay+'T'+(planDay===date.slice(0,10)?date.slice(-5):s.at):date
+ panel('Фактический приём',`<p>${esc(m.name)} · ${esc(m.ingredient)}</p>
+ <form onsubmit="submitDose(event,'${mid}',${i},'${crypto.randomUUID()}')"><label>Время · ${esc(tz())}<input class="wide" name="stamp" type="datetime-local" value="${at}" required></label>
+ <label>Сколько принято · ${esc(m.form)}<input name="qty" class="wide" type="number" min=".00001" step="any" value="${s?.qty||''}" oninput="$('totalMg').textContent=+(this.value*${m.mg}).toFixed(8)+' мг'" required></label>
+ <p>Итого · <b id="totalMg">${s?+(s.qty*m.mg).toFixed(8)+' мг':'—'}</b></p>
+ <button class="wide main">Записать в дневник</button></form><button class="wide" onclick="plan()">Назад</button>`)
+}
+async function submitDose(ev,med,i,source){
+ ev.preventDefault();let f=ev.target.elements
+ try{let a=await medAPI('take',{med,slot:boardData.slots[i]?.id,source,qty:f.qty.value,at:f.stamp.value});saved(a.source,a.title);await refresh();await plan()}catch(e){$('error').textContent=e.message}
+}
+
+
+const config=JSON.parse(localStorage.getItem('ritm-config')||'{}')
+const deviceZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
+const tz=()=>config.zone||deviceZone()
+function local(d=new Date()){
+ let p=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:tz(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]))
+ return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute
+}
+let startVoice=null
+function banner(){$('prefs').textContent='⚙ '+tz().replaceAll('_',' ')+' · Вход и настройки'}
+async function settings(){
+ let a=await api('auth-info'),zones=[...new Set(['UTC',tz(),deviceZone(),...(Intl.supportedValuesOf?.('timeZone')||['Europe/Moscow','Asia/Yekaterinburg','Europe/Berlin'])])]
+ show(`<div class="row"><h2>Настройки</h2>${closeBtn}</div>
+ ${a.registered?'<p>Логин настроен. На других устройствах используйте пароль или QR.</p>':'<form id="signup"><h2>Вход без QR</h2><input class="wide" name="username" autocomplete="username" minlength="2" maxlength="64" required placeholder="Придумайте логин"><input type="password" class="wide" name="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Пароль · от 12 символов" required><input type="password" class="wide" name="repeat" autocomplete="new-password" placeholder="Повторите пароль" required><button class="main wide">Создать логин и пароль</button><p id="accountError"></p></form>'}
+ <h2>Часовой пояс</h2><select class="wide" id="timeZone"><option value="">Авто · ${esc(deviceZone())}</option>${opts(zones,config.zone)}</select><p><small>Время хранится в UTC. Лента и дни анализа пересчитываются для выбранного пояса.</small></p>
+ <h2>Мои объёмы · мл</h2><div class="fields">${[['glass','Стакан',250],['cup','Чашка',200],['sip','Глоток',15]].map(([k,label,d])=>`<label>${label}<input type="number" min="1" max="3000" id="${k}" value="${config[k]||d}"></label>`).join('')}</div>
+ <p><small>Для фраз без точного объёма. Такие значения помечены ≈.</small></p>
+ <label><input type="checkbox" id="autoVoice" ${config.autoVoice!==false?'checked':''}> Разбирать речь после остановки</label><p><label><input id="instant" type="checkbox" ${config.instant!==false?'checked':''}> Сохранять ясные голосовые записи сразу с отменой</label></p><p><small>Настройки действуют на этом устройстве.</small></p>
+ <button class="main wide" onclick="savePrefs()">Применить настройки</button><button class="wide" onclick="logout()">Выйти</button>`)
+ if($('signup'))$('signup').onsubmit=async ev=>{ev.preventDefault();let f=ev.target;if(f.password.value!==f.repeat.value)return $('accountError').textContent='Пароли не совпадают';try{await api('register',{name:f.username.value,password:f.password.value});f.reset();f.innerHTML='<p>Готово. Теперь можно входить по логину и паролю.</p>'}catch(e){$('accountError').textContent=e.message}}
+}
+async function savePrefs(){
+ let n={}
+ for(let k of ['glass','sip','cup']){n[k]=+$(k).value;if(!Number.isInteger(n[k])||n[k]<1||n[k]>3000)return $('error').textContent='Укажите объёмы от 1 до 3000 мл'}
+ Object.assign(config,n,{zone:$('timeZone').value,instant:$('instant').checked,autoVoice:$('autoVoice').checked});localStorage.setItem('ritm-config',JSON.stringify(config));$('modal').close();banner();await refresh()
+}
+async function insights(){
+ show('<div class="row"><h2>Вся история</h2>'+closeBtn+'</div><div id="report">Проверяю заполненность и повторения…</div>')
+ let panel=$('report')
+ try{
+ let a=await api('discover',{})
+ panel.innerHTML=`<small>${a.start?esc(a.start)+' — '+esc(a.end):'Дневник пока пуст'} · ${a.records} записей</small>
+ <p>Дней с записями — ${a.days}, с размеченной едой — ${a.meals}. Без времени пропущено записей — ${a.undated}.</p>
+ <p>Факторов — ${a.factors}, показателей — ${a.outcomes}. Сравнений с достаточным заполнением — ${a.tests}.</p>
+ ${a.ranked?'<p>Qwen выбрал порядок наблюдений. Значения рассчитаны по дневнику.</p>':''}
+ ${a.results.map(x=>`<section><h2>${esc(x.outcome)} · ${esc(x.factor)}</h2><small>Окно ${x.width} дн. · отступ ${x.lag} дн.</small><p>Перед эпизодами — <b>${x.means[0]}</b> (окон ${x.n[0]}). Перед контрольными днями — <b>${x.means[1]}</b> (окон ${x.n[1]}).</p><p>То же направление в ${x.support} из ${x.n[0]} эпизодов.</p><details><summary>Посмотреть даты</summary>Эпизоды · ${x.days[0].join(', ')}<br>Контроль · ${x.days[1].join(', ')}</details></section>`).join('')||'<p><b>'+(a.tests?'Устойчивого различия по заданным фильтрам не видно.':'Недостаточно сопоставимых периодов.')+'</b></p>'}
+ <p>Отмечайте и хорошие дни. Например, «живот сегодня не болит, 0 из 10» или «самочувствие 4 из 5».</p>
+ <details><summary>Как читать отчёт</summary>Контроль — явно отмеченное отсутствие того же симптома или хорошее самочувствие против плохого (4–5 из 5 против 1–2 либо словесные отметки). Сравниваем минимум три окна в каждой группе с заполнением от 80%. Окна 3, 7 и 14 дней со сдвигами до 14 дней. Еда — доля дней с упоминанием среди дней с размеченными блюдами. Неупоминание продукта не доказывает его отсутствие. Вода — только записанные объёмы. Лекарства — мг за дни, когда все приёмы курса отмечены. Только явный пропуск даёт ноль. Сравнение не является рекомендацией менять назначение. Показываем до пяти различий. Возможны случайные совпадения и влияние пропусков. Причину заболевания этот обзор не устанавливает.</details>`
+ }catch(e){panel.textContent=e.message}
+}
+
+
+
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),kinds='Вода Еда Сон Пробуждение Самочувствие Симптом Лекарство Активность Заметка'.split(' '),dateLabel=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),opts=(list,v)=>list.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
+let rows=[],pic='',voice=false,draft,editing,analytics=false,timer,rec,stream,back=false,clearInput=false
+function say(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
+async function api(path,body){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':tz()},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':tz()}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
+async function statusCheck(){try{let a=await api('status');$('status').textContent=a.online?'● '+a.model:'○ Модель недоступна'}catch{$('status').textContent='○ Нет связи с моделью'}}
+function example(){startVoice=null;if($('msg').value&&!confirm('Заменить текст примером?'))return;$('msg').value='Вчера лёг около 23:40, сегодня встал в 7:20 разбитым. В 9 выпил 250 мл воды и съел омлет с сыром. Через полчаса заболел живот слева на 4 из 10.';voice=false}
+function show(html){$('modal').removeAttribute('data-rx');$('modal').innerHTML=html+'<p id="error" style="color:#b43e23"></p>';if(!$('modal').open)$('modal').showModal()}
+const closeBtn='<button onclick="$(\'modal\').close()">×</button>'
+function blank(kind='Заметка',title='',value=null,zone=''){return {kind,title,value,zone,at:local(),end:'',precision:'точно'}}
+function source(events,mode='ручной',text='',image=''){return {source:crypto.randomUUID(),now:local(),mode,text:text||events[0]?.title||'Ручной ввод',pic:image,events}}
+function manual(){if(busyVoice)return;if(pendingVoice)clearVoice();let s=$('msg').value;openDraft(source([blank('Заметка',s.slice(0,500))],'ручной',s,pic),true,true)}
+async function extract(){if(voice&&config.instant!==false&&!pic)return spoken();
+let text=$('msg').value.trim();if(!text&&!pic)return $('msg').focus()
+let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text;d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15};if(voice&&startVoice)d.now=local(startVoice)
+$('send').disabled=true;$('hint').textContent='Разбираю события…'
+try{let a=await api('parse',d);d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
+catch(e){$('hint').textContent=e.message}finally{$('send').disabled=false;statusCheck()}}
+function openDraft(d,expand=false,clear=false,id=null){draft=d;editing=id;clearInput=clear;draw(expand)}
+function unit(k){return k==='Вода'?'мл':k==='Симптом'?'/10':['Самочувствие','Пробуждение'].includes(k)?'/5':''}
+function desc(e){let out=[e.title,e.title.toLowerCase().includes(e.zone.toLowerCase())?'':e.zone,e.value==null?'':(e.estimated?'≈ ':'')+e.value+' '+unit(e.kind)].filter(Boolean).join(' · ');if(e.kind==='Сон'&&e.end&&e.at){let m=(new Date(e.end)-new Date(e.at))/60000;out+=' · '+Math.floor(m/60)+' ч '+m%60+' мин'}return esc(out+(e.state?' · '+e.state:'')+(e.foods?.length?' · '+e.foods.join(', '):''))}
+function when(e){return e.at?(e.precision==='примерно'?'≈ ':'')+e.at.replace('T',' ')+(e.end?' → '+e.end.replace('T',' '):''):'Время не указано'}
+function draw(expand=false){
+show(`<div class="row"><h2>${editing?'Изменить событие':'Проверить события'}</h2>${closeBtn}</div><small>${esc(draft.text)}</small><p>${draft.pic?'<img src="'+draft.pic+'">':''}</p>`+draft.events.map((e,i)=>`<section><details ${expand?'open':''}><summary><strong>${e.kind}</strong> · ${desc(e)}<br><small>${when(e)}</small></summary>
+<select class="wide" onchange="changeKind(${i},this.value)">${opts(kinds,e.kind)}</select>
+<textarea class="wide" maxlength="500" placeholder="Описание" oninput="draft.events[${i}].title=this.value">${esc(e.title)}</textarea>
+<div class="fields">${['at','end'].map((f,j)=>`<label>${j?'Конец':'Начало'}<input type="datetime-local" value="${e[f]}" onchange="setTime(${i},'${f}',this)"></label>`).join('')}
+<label>Время<select class="precision" onchange="draft.events[${i}].precision=this.value;if(this.value==='неизвестно'){draft.events[${i}].at=draft.events[${i}].end='';draw(true)}">${opts(['точно','примерно','неизвестно'],e.precision)}</select></label>
+${unit(e.kind)?`<label>Значение ${unit(e.kind)}<input type="number" placeholder="Не указано" value="${e.value??''}" oninput="draft.events[${i}].estimated=false;draft.events[${i}].value=this.value===''?null:+this.value"></label>`:''}</div>
+${e.kind==='Еда'?`<label>Продукты и признаки через запятую<input class="wide" value="${esc((e.foods||[]).join(', '))}" oninput="draft.events[${i}].foods=this.value.split(',').map(x=>x.trim()).filter(Boolean)"></label>`:''}
+${e.kind==='Симптом'?`<label>Название для анализа<input class="wide" maxlength="80" value="${esc(e.symptom||'')}" oninput="draft.events[${i}].symptom=this.value"></label>`:''}
+${['Симптом','Сон','Самочувствие','Пробуждение'].includes(e.kind)?`<label>Словесная отметка<select class="wide" onchange="draft.events[${i}].state=this.value"><option value="">Не указано</option>${opts(e.kind==='Симптом'?['есть','нет']:['хорошо','плохо'],e.state)}</select></label>`:''}
+<input class="wide" placeholder="Область тела"   maxlength="80" value="${esc(e.zone)}" oninput="draft.events[${i}].zone=this.value">
+${draft.events.length>1?`<button onclick="draft.events.splice(${i},1);draw()">Убрать событие</button>`:''}</details></section>`).join('')+`<div class="row">${editing?'<button onclick="erase()">Удалить</button>':'<button onclick="draft.events.push(blank());draw(true)">＋ Событие</button>'}<button class="main" onclick="commit(this)">Сохранить · ${draft.events.length}</button></div>`)}
+function changeKind(i,k){delete draft.events[i].state;delete draft.events[i].foods;delete draft.events[i].symptom;delete draft.events[i].estimated;draft.events[i].kind=k;draft.events[i].value=null;draw(true)}
+function setTime(i,f,input){let e=draft.events[i];e[f]=input.value;if(f==='at'){e.precision=e.at?'точно':'неизвестно';input.closest('details').querySelector('.precision').value=e.precision}}
+async function commit(b){b.disabled=true;try{await api(editing?'edit':'save',editing?{id:editing,event:draft.events[0]}:draft);$('modal').close();if(clearInput&&$('msg').value.trim()===draft.text.trim()||clearInput&&draft.text==='Ручной ввод'){$('msg').value='';voice=false;if(pic===draft.pic)removePhoto()}$('search').value='';$('filter').selectedIndex=0;switchTab(false);await refresh();say('Сохранено')}catch(e){$('error').textContent=e.message+' · Укажите описание, проверьте время и диапазон оценки.'}finally{b.disabled=false}}
+async function erase(){if(confirm('Удалить событие?')){await api('delete',{id:editing});$('modal').close();await refresh()}}
+async function quick(n){try{await api('save',source([blank('Вода','Вода',n)]));await refresh();say('Добавлено '+n+' мл')}catch(e){say(e.message)}}
+function sleepForm(){let e=blank('Сон','Ночной сон');e.end=local().slice(0,10)+'T07:30';let d=new Date(local().slice(0,10)+'T12:00Z');d.setUTCDate(d.getUTCDate()-1);e.at=d.toISOString().slice(0,10)+'T23:30';e.precision='примерно';openDraft(source([e]),true)}
+function mood(){show('<div class="row"><h2>Как вы себя чувствуете?</h2>'+closeBtn+'</div>'+['Пробуждение','Самочувствие'].map(k=>'<p>'+k+'</p><div class="row">'+['Плохо','Так себе','Обычно','Хорошо','Отлично'].map((m,i)=>`<button style="flex:1" onclick="openDraft(source([blank('${k}','${m}',${i+1})]))">${i+1}</button>`).join('')+'</div><small>1 — плохо, 5 — отлично</small><br><br>').join(''))}
+const zones=[]
+function bodyMap(rows){
+let html=''
+function part(name,d,mirror=false){if(!zones.includes(name))zones.push(name);let i=zones.indexOf(name);html+=`<${d?'path d="'+d+'"':'ellipse cx="100" cy="28" rx="21" ry="26"'} transform="${mirror?'translate(200 0) scale(-1 1)':''}" class="${rows.some(r=>r.type===name)?'marked':''}" onclick="form(${i})"><title>${name}</title></${d?'path':'ellipse'}>`}
+part(back?'Затылок':'Голова');part('Шея','M88 49Q100 60 112 49L115 65H85Z')
+part(back?'Верх спины':'Грудь','M85 65H115L136 75L132 119Q100 128 68 119L64 75Z')
+part(back?'Поясница':'Живот','M68 119Q100 128 132 119L128 150L133 166H67L72 150Z')
+part(back?'Ягодицы':'Таз','M67 166H133L138 193L100 208L62 193Z')
+for(let m of [false,true]){
+let side=m===back?'справа':'слева'
+for(let [n,d] of Object.entries({'Плечо':'M85 65L64 75L66 104L43 99Q42 70 60 69Z','Рука выше локтя':'M43 99L66 104L53 144L32 139Z','Локоть':'M32 139L53 144L48 164L26 159Z','Предплечье':'M26 159L48 164L27 211L13 207Z','Кисть':'M13 207L27 211L29 230L23 226Q9 258 4 235Z','Бедро':'M62 193L100 208L93 280L65 280Q54 221 62 193Z','Колено':'M65 280H93L92 309H66Z','Голень':'M66 309H92Q100 330 87 386H71Q57 327 66 309Z','Стопа':'M71 386H87L89 411Q63 417 55 409Z'}))part(n+' '+side,d,m)}
+return '<div class="map"><svg viewBox="0 0 200 420">'+html+'</svg></div>'}
+
+
+function mapOpen(v){back=v;show('<div class="row"><h2>Где болит?</h2>'+closeBtn+'</div><div class="row"><button onclick="mapOpen(false)">Спереди</button><button onclick="mapOpen(true)">Сзади</button></div>'+bodyMap([])+'<select class="wide" onchange="if(this.selectedIndex)form(this.selectedIndex-1)"><option>Выбрать участок</option>'+opts(zones)+'</select>')}
+function form(i){openDraft(source([blank('Симптом','Боль',null,zones[i])],'ручной','Карта тела · '+zones[i],pic),true)}
+function switchTab(v){closePatterns();analytics=v;$('timeline').classList.toggle('active',!v);$('stats').classList.toggle('active',v);$('heading').textContent=v?'За 7 дней':'Лента событий';if(v&&$('filter').selectedIndex===0)$('filter').value='Симптом';render();if(v)$('heading').scrollIntoView()}
+function editRow(i){let {id,text,pic,created,mode,model,tracked,source:s,...e}=rows[i];if(tracked){panel('Приём препарата','<p>'+desc(e)+'</p><button class="wide" onclick="plan(&quot;'+dayOf(e)+'&quot;)">Открыть план</button><button class="wide" onclick="reverseTake(&quot;'+s+'&quot;)">Отменить отметку</button>');return}openDraft(source([e],mode,text,pic),true,false,id)}
+const dayOf=e=>(e.at||e.created).slice(0,10)
+function render(){if(!$('patterns').hidden)analyse();
+let query=$('search').value.toLowerCase(),f=$('filter').value,today=local().slice(0,10)
+let days=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-6+i);return local(d).slice(0,10)})
+let list=rows.filter(e=>(!$('filter').selectedIndex||e.kind===f)&&[e.zone,e.title,analytics?'':e.text].join(' ').toLowerCase().includes(query)&&(!analytics||days.includes(dayOf(e))))
+let drinks=rows.filter(e=>dayOf(e)===today&&e.kind==='Вода');$('water').textContent=(drinks.some(e=>e.estimated)?'≈ ':'')+drinks.reduce((n,e)=>n+(e.value||0),0)+' мл сегодня'+(drinks.some(e=>e.value==null)?' + без объёма':'')
+$('chart').innerHTML=''
+if(analytics){
+let area=[...new Set(rows.filter(e=>e.kind==='Симптом'&&e.zone).map(e=>e.zone))]
+let vals=days.map(d=>{let a=list.filter(e=>dayOf(e)===d);if(!a.length)return null;if(!unit(f))return a.length;let n=a.filter(e=>e.value!=null).map(e=>e.value);return n.length?f==='Вода'?n.reduce((a,b)=>a+b):f==='Симптом'?Math.max(...n):n[0]:null})
+let top=f==='Симптом'?10:Math.max(...vals,1)
+$('chart').innerHTML='<section>'+(f==='Симптом'?'<div class="wrap">'+area.map(z=>`<button onclick="$('search').value=this.textContent;render()">${esc(z)}</button>`).join('')+'</div>':'')+'<small>'+(f==='Вода'?'Сумма, мл':f==='Симптом'?'Максимальная боль /10':unit(f)?'Последняя оценка /5':'Количество событий')+' · Без времени — по дате записи</small><div class="bars">'+vals.map((n,i)=>`<div>${n??'–'}<i style="height:${n==null?1:4+85*n/top}px"></i>${days[i].slice(-2)}</div>`).join('')+'</div></section>'}
+let prev='',html=''
+for(let e of list){let d=dayOf(e),i=rows.indexOf(e);if(prev!==d){html+=(prev?'</div>':'')+'<h2 style="margin-top:17px">'+(d===today?'Сегодня · ':'')+dateLabel(d)+'</h2><div class="line">';prev=d}
+html+=`<article class="event"><div class="row"><span class="tag ${e.kind==='Вода'?'blue':e.kind==='Симптом'?'peach':e.kind==='Сон'?'purple':'active'}">${e.kind}</span><time>${e.at?(e.precision==='примерно'?'≈ ':'')+e.at.slice(-5)+(e.end?' → '+(dayOf(e)!==e.end.slice(0,10)?e.end.slice(5,10)+' ':'')+e.end.slice(-5):''):'Время неизвестно'}</time><button class="plain" onclick="editRow(${i})">Изменить</button></div><p>${desc(e)}</p>${e.pic?'<img loading="lazy" alt="Фото источника" onclick="zoom(this)" src="'+e.pic+'">':''}<button class="plain" onclick="patterns(${i})">Что было до события?</button><details><summary>${esc(e.mode)} · Источник</summary>${esc(e.text)}<br><small>${esc(e.model)} · ${e.created.replace('T',' ')}</small></details></article>`}
+$('feed').innerHTML=html?html+'</div>':`<section class="empty"><svg width="145" height="85" viewBox="0 0 145 85"><circle cx="72" cy="43" r="41" fill="#e1f1e4"/><path d="M5 46H43L56 26L71 65L86 13L99 46H139" fill="none" stroke="#43987c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>${rows.length?'Нет подходящих событий':'Ваша первая запись'}</h2><p>${rows.length?'Измените фильтр или поисковый запрос.':'Попробуйте пример с завтраком, сном и самочувствием. До сохранения можно всё исправить.'}</p>${rows.length?'':'<button onclick="example();$(\'msg\').focus()">Подставить пример</button>'}</section>`}
+async function refresh(){rows=await api('feed');render();reminder()}
+function zoom(img){$('viewer').innerHTML='<img src="'+img.src+'">';$('viewer').showModal()}
+function removePhoto(){pic='';$('thumb').innerHTML=''}
+async function photo(el){if(!el.files.length)return;try{let im=await createImageBitmap(el.files[0]),c=document.createElement('canvas'),k=Math.min(1,1024/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();pic=c.toDataURL('image/jpeg',.8);$('thumb').innerHTML='<img src="'+pic+'"><button onclick="removePhoto()">Убрать</button>'}catch{say('Не удалось открыть фото')}el.value=''}
+async function record(){
+if(!window.isSecureContext||!navigator.mediaDevices||!window.MediaRecorder)return say("Нужны доверенный HTTPS и поддержка микрофона")
+if(rec?.state==='recording'){rec.stop();return}
+if(busyVoice)return;let btn=$('mic');btn.disabled=true;if(!pendingVoice)startVoice=new Date()
+try{stream=await navigator.mediaDevices.getUserMedia({audio:true});let chunks=[],r=rec=new MediaRecorder(stream);r.ondataavailable=e=>chunks.push(e.data)
+r.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());btn.disabled=true;btn.textContent='Распознаю…'
+try{let ctx=new AudioContext(),audio=await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());await ctx.close()
+let out=new OfflineAudioContext(1,Math.ceil(audio.duration*16000),16000),src=out.createBufferSource();src.buffer=audio;src.connect(out.destination);src.start()
+let pcm=Int16Array.from((await out.startRendering()).getChannelData(0),v=>Math.max(-1,Math.min(1,v))*32767)
+let a=await api('voice',pcm.buffer);if(!a.text)throw Error();if(pendingVoice){$('reply').value=a.text;await spoken(a.text);return}let hadDraft=!!$('msg').value.trim()||!!pic;$('msg').value=($('msg').value+' '+a.text).trim();voice=!hadDraft;if(config.autoVoice!==false&&!$('send').disabled){if(voice&&config.instant!==false)await spoken();else await extract()}}
+catch{say('Не удалось распознать речь')}finally{btn.textContent='◉ Голос';btn.disabled=false}}
+r.start();btn.textContent='■ Стоп';setTimeout(()=>{if(r.state==='recording')r.stop()},90000)
+}catch{stream?.getTracks().forEach(t=>t.stop());say('Нет доступа к микрофону')}finally{btn.disabled=false}}
+$('filter').innerHTML=opts(['Все события',...kinds]);$('msg').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!$('send').disabled)extract()}
+setInterval(()=>{if(!document.hidden)reminder()},60000);banner();$('msg').addEventListener('input',()=>{if(!$('msg').value){voice=false;startVoice=null}})
+let currentZone=tz(),currentDay=local().slice(0,10)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){reminder();let d=local().slice(0,10);if(tz()!==currentZone||currentDay!==d){currentZone=tz();currentDay=d;banner();refresh()}}})
+refresh().catch(()=>say('Не удалось загрузить ленту'));statusCheck();setInterval(statusCheck,60000)
+function closePatterns(){$('patterns').hidden=true;$('openHistory').hidden=false}
+function patterns(i){
+ $('patterns').hidden=false;$('openHistory').hidden=true
+ let e=rows[i];$('target').value=e?dayOf(e):local().slice(0,10)
+ if(e)$('focusTerm').value=e.zone||e.title
+ analyse();$('patterns').scrollIntoView()
+}
+let generation=0
+for(let field of ['target','factor','interval','gap','focusTerm'])$(field).oninput=()=>{generation++;$('result').textContent='Нажмите «Сравнить периоды» для обновления'}
+async function analyse(){
+ let g=++generation
+ let a={date:$('target').value,focus:$('focusTerm').value,window:+$('interval').value,lag:+$('gap').value,factor:$('factor').value}
+ let out=$('result');out.textContent='Считаю…'
+ try{
+ let r=await api('history',a)
+ if(g!==generation)return
+ let food=a.factor==='fried'
+ function fmt(n){return n==null?'—':food?Math.round(n*100)+'%':n.toLocaleString('ru')+(a.factor==='sleep'?' ч':' / 5')}
+ function period(p,label){
+ return '<hr style="border:1px solid #eef2ee"><strong>'+label+'</strong><p>'+p.start+' — '+p.end+'</p><div class="row"><small>Заполнено '+p.n+' из '+a.window+'</small><b>'+fmt(p.avg)+'</b></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:10px 0">'+p.days.map(d=>`<button style="padding:6px 0;font-size:12px;background:${d.value==null?'#f1f1ef':'#d6f1e2'}" onclick="reviewDay('${d.date}')">${d.date.slice(-2)}${food&&d.mention?'•':''}<br>${d.value==null?'—':food?(d.value?'да':'нет'):Math.round(d.value*10)/10}</button>`).join('')+'</div>'
+ }
+ let pos=r.series.filter(x=>x.group==='episode').length
+ out.innerHTML=period(r.recent,'Перед событием')+period(r.prior,'Предыдущий период')+
+ (!r.recent.ok||!r.prior.ok?'<p>Недостаточно заполненных дней для сравнения периодов.</p>':'')+
+ '<h2>Повторения в дневнике</h2>'+(a.focus.trim()?'<p>Подходящих окон перед симптомом — '+pos+', перед отметкой 0/10 — '+(r.series.length-pos)+'.</p>':'<p>Для поиска повторений укажите симптом.</p>')+
+ (r.ready?'<p>Среднее по окнам перед симптомом — <b>'+fmt(r.means[0])+'</b>, перед нулевой оценкой — <b>'+fmt(r.means[1])+'</b>. Причину по этому сравнению установить нельзя.</p>':'<p>Данных для вывода о повторяемости недостаточно.</p>')+
+ (r.series.length?'<details><summary>Даты и значения</summary>'+r.series.map(x=>x.date+' · '+(x.group==='episode'?'симптом':'0/10')+' · '+fmt(x.avg)).join('<br>')+'</details>':'')+
+ '<small>Записей сна, еды, симптомов и подъёма без времени за всю историю исключено: '+r.missing+'.</small>'
+ }catch{out.textContent='Проверьте дату и соединение'}
+}
+function reviewDay(d){
+ let food=$('factor').value==='fried'
+ let meals=rows.filter(e=>e.at&&(e.kind==='Сон'&&e.end?e.end:e.at).slice(0,10)===d)
+ show('<div class="row"><h2>'+dateLabel(d)+'</h2>'+closeBtn+'</div>'+meals.map(e=>'<p>'+e.kind+' · '+desc(e)+'</p>').join('')+(meals.length?'':'<p>Нет записей со временем.</p>')+(food?`<h2>Было жареное за день?</h2><div class="wrap"><button onclick="daily('${d}',1)">Да</button><button onclick="daily('${d}',0)">Нет</button><button onclick="daily('${d}',null)">Не помню</button></div>`:''))
+}
+async function daily(date,fried){await api('daily',{date,fried});$('modal').close();say('Отметка за день обновлена');if(!$('patterns').hidden)analyse()}
+async function logout(){await fetch('/logout',{method:'POST',headers:{'X-Ritm':'1'}});location.replace('/')}
+if(location.hash)history.replaceState(null,'','/')
+
+async function scan(){
+ let g=++generation,out=$('result'),focus=$('focusTerm').value.trim(),date=$('target').value
+ if(!focus){out.textContent='Укажите, какой симптом искать в записях.';return}
+ out.textContent='Сравниваю окна…'
+ try{
+ const results=await api('scan',{date,focus})
+ if(g!==generation)return
+ let n=results.filter(x=>x.means).length
+ let fmt=(f,v)=>f==='fried'?Math.round(100*v)+'%':v.toLocaleString('ru')+(f==='sleep'?' ч':' /5')
+ out.innerHTML='<p>Достаточно заполненных окон для '+n+' из 18 сравнений. Совпадения могут возникать случайно, особенно при множестве сравнений.</p><small>Показаны средние перед симптомом и перед нулевой оценкой. Нажмите строку для проверки дат.</small>'+
+ results.map(x=>`<button class="wide" style="text-align:left;font-size:14px" onclick="selectWindow('${x.factor}',${x.window},${x.lag})">${({sleep:'Сон',rest:'Подъём',fried:'Жареное'})[x.factor]} · ${x.window} дн. · сдвиг ${x.lag} дн.<br>${x.means?x.means.map(v=>fmt(x.factor,v)).join(' и '):'<small>Недостаточно данных · окон '+x.n.join(' / ')+'</small>'}</button>`).join('')
+ }catch{out.textContent='Не удалось сравнить периоды.'}
+}
+function selectWindow(f,w,l){$('factor').value=f;$('interval').value=w;$('gap').value=l;analyse();$('patterns').scrollIntoView()}
+function dailyOpen(){
+ show('<div class="row"><h2>Питание за день</h2>'+closeBtn+'</div><input class="wide" type="date" id="mealday" value="'+local().slice(0,10)+'"><p>Было жареное?</p>'+['Нет','Да','Не помню'].map((m,i)=>`<button onclick="daily($('mealday').value,${i===2?'null':i})">${m}</button>`).join(' '))
+}
+</script></html>

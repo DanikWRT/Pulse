@@ -1,0 +1,80 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ритм · Дневник самочувствия</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1000px;padding:20px;background:#f4f6f2;color:#193e39;font:15px/1.45 system-ui}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:6px}header{margin-bottom:24px}b{font-size:21px;letter-spacing:-.7px}nav{background:#e5ebe6;border-radius:30px;padding:4px}button,input,select,textarea,.file{font:inherit;color:inherit;background:#edf3ef;border:none;border-radius:14px;padding:10px;min-height:42px;max-width:100%}button,.file{cursor:pointer;font-weight:600;touch-action:manipulation}button:hover,.file:hover{filter:brightness(.94)}button:active{transform:scale(.97)}nav button{background:none;border-radius:25px;padding:8px 16px}.on,.primary{background:#176859!important;color:white}.primary,textarea,select{width:100%;margin-top:12px}h1,h2,p{margin:0 0 12px}h1{font-size:28px;letter-spacing:-1px}h2{font-size:18px;letter-spacing:-.4px}small,footer{color:#607970;font-size:13px}section,dialog{background:white;border:1px solid #e3ebe5;box-shadow:0 5px 18px #204a3806;border-radius:24px;padding:21px;margin-bottom:14px}dialog{color:inherit;width:min(450px,96%);margin:auto}dialog::backdrop{background:#102e2a77}.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:16px}.row>*{min-width:0}.equal>*{flex:1}.faces button{padding:7px 0;background:transparent;font-size:11px}.faces svg{display:block;width:40px;margin:0 auto 5px}.water{background:#dfedf9;color:#204e71}.water button{background:#ffffffad}.sleep{background:#eeeafb;color:#49446d}.sleep input,.sleep button{background:#ffffffae}.sleep input{display:block;width:100%;font-size:18px;margin:4px 0 12px}.map{background:radial-gradient(ellipse,#e5f4e9,transparent 70%);text-align:center}.map svg{height:345px;max-width:100%}.map path,.map ellipse{cursor:pointer;stroke:white;stroke-width:1.4;fill:#9ac8b8}.map :is(path,ellipse):hover,.map .chosen{fill:#217967}.map .marked{fill:#ec976c}.entry{padding:12px 0;border-top:1px solid #e6ede8;overflow-wrap:anywhere}.entry img,#preview img{width:78px;height:80px;object-fit:cover;border-radius:12px;margin:4px;cursor:pointer}.wrap{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}.wrap button{font-size:13px}.bars{height:166px;display:flex;gap:3px;align-items:end;margin:18px 0 8px}.bars div{flex:1;background:#5fa997;border-radius:7px;min-width:0;text-align:center;font-size:12px;color:#143d34}.bars span{position:relative;top:-21px}footer{text-align:center;padding:15px}#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#193e39;color:white;padding:10px 19px;border-radius:24px;pointer-events:none;width:max-content;max-width:94%}#toast:empty{display:none}input[type=range]{width:100%;accent-color:#176859;padding:0}#zoom{width:min(800px,96%)}#zoom img{width:100%;max-height:75vh;object-fit:contain}
+.quick{display:none}@media(max-width:720px){.quick{display:flex;margin-bottom:12px;font-size:14px}body{max-width:510px;padding:12px}.grid{display:block}section{padding:16px}nav button{padding:7px 11px}h1{font-size:23px}header{margin:5px 0 16px}.water button{padding:8px 5px;font-size:14px}}
+</style>
+<header><b><svg width="33" height="25" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><nav id="nav"></nav></header>
+<main id="app">Загрузка дневника…</main><footer>Записи и фото хранятся только в этом браузере.<br>Очистка данных браузера может удалить дневник.</footer>
+<dialog id="edit"></dialog><dialog id="zoom" onclick="this.close()"></dialog><div role="status" id="toast"></div>
+<script>
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0'), iso=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-'),today=()=>iso(new Date()),shift=(s,i)=>{let d=new Date(s+'T12:00');d.setDate(d.getDate()+i);return iso(d)},fmt=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long'}),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+let day=today(),db,all=[],historyMode=false,back=false,metric='Вода',period=7,timer,pics=[]
+const moods=['Плохо','Так себе','Обычно','Хорошо','Отлично'],types=['Вода','Сон','Утро','Самочувствие','Заметка'],btn=(txt,fn,on=false)=>`<button class="${on?'on':''}" onclick="${fn}">${txt}</button>`
+function say(s){$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',2100)}
+const request=indexedDB.open('ritm-diary-v1',1)
+request.onupgradeneeded=()=>request.result.createObjectStore('log',{keyPath:'id'})
+request.onerror=()=>$('app').textContent='Хранилище недоступно. Откройте файл в обычном окне Chrome или Edge.'
+request.onsuccess=()=>{db=request.result;db.transaction('log').objectStore('log').getAll().onsuccess=e=>{all=e.target.result.sort((a,b)=>b.ts-a.ts);render()}}
+function save(type,v,extra={},id){
+let ts=Date.now(),r={id:id||([1,2].includes(types.indexOf(type))?day+type:crypto.randomUUID()),day,type,v,ts,time:new Date().toTimeString().slice(0,5),...extra}
+let tx=db.transaction('log','readwrite'),store=tx.objectStore('log')
+if(type)store.put(r);else store.delete(id)
+tx.oncomplete=()=>{all=all.filter(x=>x.id!==r.id);if(type)all.unshift(r);$('edit').close();render();say(type?'Сохранено':'Удалено')}
+tx.onabort=()=>alert('Не удалось сохранить. Проверьте свободное место.')
+}
+function removeRow(i){if(confirm('Удалить эту запись вместе с прикреплёнными фото?'))save(null,0,{},all[i].id)}
+function duration(a,b){let min=s=>+s.slice(0,2)*60 + +s.slice(3);return (min(b)-min(a)+1440)%1440}
+const hours=n=>Math.floor(n/60)+' ч '+n%60+' мин'
+function sleepSave(){let a=$('bed').value,b=$('wake').value;if(!a||!b||a===b)return alert('Укажите разное время сна и подъёма');save('Сон',duration(a,b),{a,b})}
+function water(n){if(n==null){let s=prompt('Сколько мл?');if(!s)return;n=Number(s)}if(Number.isInteger(n)&&n>0&&n<=9999)save('Вода',n);else alert('Введите от 1 до 9999 мл')}
+function faces(type,v){return '<div class="row equal faces">'+moods.map((m,i)=>btn(`<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="${['#f5a798','#f7c392','#f5df92','#bedda2','#86d3bc'][i]}"/><g stroke="#28473e" stroke-width="2.2" stroke-linecap="round" fill="none"><path d="M14 15v2M26 15v2M13 ${27-i*1.5} Q20 ${15+i*4.5} 27 ${27-i*1.5}"/></g></svg>${m}`,`save('${type}',${i+1})`,i+1===v)).join('')+'</div>'}
+function entries(rows){return rows.map(r=>`<div class="entry"><div class="row"><div><small>${fmt(r.day)} · ${r.time}</small><br><strong>${r.type}</strong> ${r.type==='Сон'?hours(r.v)+' ('+r.a+'–'+r.b+')':r.type==='Вода'?r.v+' мл':r.type==='Заметка'?'':types.includes(r.type)?moods[r.v-1]:r.v+'/10'}</div><button aria-label="Удалить запись" onclick="removeRow(${all.indexOf(r)})">×</button></div>${esc(r.note)}<div>${(r.pics||[]).map(p=>`<img alt="Фото записи" src="${p}" onclick="enlarge(this)">`).join('')}</div></div>`).join('')||'<small>Пока нет записей</small>'}
+function enlarge(el){$('zoom').replaceChildren(el.cloneNode());$('zoom').firstChild.onclick=null;$('zoom').showModal()}
+const zones=[]
+function bodyMap(rows){
+let html=''
+function part(name,d,mirror=false){if(!zones.includes(name))zones.push(name);let i=zones.indexOf(name);html+=`<${d?'path d="'+d+'"':'ellipse cx="100" cy="28" rx="21" ry="26"'} transform="${mirror?'translate(200 0) scale(-1 1)':''}" class="${rows.some(r=>r.type===name)?'marked':''}" onclick="form(${i})"><title>${name}</title></${d?'path':'ellipse'}>`}
+part(back?'Затылок':'Голова');part('Шея','M88 49Q100 60 112 49L115 65H85Z')
+part(back?'Верх спины':'Грудь','M85 65H115L136 75L132 119Q100 128 68 119L64 75Z')
+part(back?'Поясница':'Живот','M68 119Q100 128 132 119L128 150L133 166H67L72 150Z')
+part(back?'Ягодицы':'Таз','M67 166H133L138 193L100 208L62 193Z')
+for(let m of [false,true]){
+let side=m===back?'справа':'слева'
+for(let [n,d] of Object.entries({'Плечо':'M85 65L64 75L66 104L43 99Q42 70 60 69Z','Рука выше локтя':'M43 99L66 104L53 144L32 139Z','Локоть':'M32 139L53 144L48 164L26 159Z','Предплечье':'M26 159L48 164L27 211L13 207Z','Кисть':'M13 207L27 211L29 230L23 226Q9 258 4 235Z','Бедро':'M62 193L100 208L93 280L65 280Q54 221 62 193Z','Колено':'M65 280H93L92 309H66Z','Голень':'M66 309H92Q100 330 87 386H71Q57 327 66 309Z','Стопа':'M71 386H87L89 411Q63 417 55 409Z'}))part(n+' '+side,d,m)}
+return '<div class="map"><svg viewBox="0 0 200 420">'+html+'</svg></div>'}
+function zoneSelect(value,action){return `<select aria-label="Участок тела" onchange="${action}"><option value="">Выбрать из списка</option>${zones.map((z,i)=>`<option value="${i}" ${value===z?'selected':''}>${z}</option>`).join('')}</select>`}
+function render(){
+$('nav').innerHTML=btn('Дневник','historyMode=false;render()',!historyMode)+btn('Динамика','historyMode=true;render()',historyMode)
+if(historyMode)return trends()
+let rows=all.filter(r=>r.day===day),get=t=>rows.find(r=>r.type===t),s=get('Сон'),prev=s||all.find(r=>r.type==='Сон'),w=rows.reduce((n,r)=>n+(r.type==='Вода'?r.v:0),0),map=bodyMap(rows)
+$('app').innerHTML=`<div class="row" style="margin-bottom:18px"><h1 style="margin:0">${day===today()?'Сегодня':fmt(day)}</h1><div class="row">${btn('‹',"day=shift(day,-1);render()")}<input aria-label="Дата" type="date" value="${day}" max="${today()}" onchange="if(this.value&&this.validity.valid){day=this.value;render()}">${day<today()?btn('›',"day=shift(day,1);render()"):''}</div></div>
+<div class="row equal quick"><button onclick="document.getElementById(&quot;body&quot;).scrollIntoView()">Карта тела ↓</button><button onclick="form(-1)">＋ Заметка / фото</button></div><div class="grid"><div><section><h2>Как вы сейчас?</h2>${faces('Самочувствие',get('Самочувствие')?.v)}</section>
+<section class="water"><div class="row"><h2>Вода</h2><b>${w} мл</b></div><div class="row equal">${[150,250,500,null].map(n=>btn(n?'＋ '+n:'Свой','water('+n+')')).join('')}</div></section>
+<section class="sleep"><div class="row"><h2>Сон</h2><strong id="total">${s?hours(s.v):'Не записан'}</strong></div><div class="row equal">${['bed','wake'].map((k,i)=>`<label>${i?'Подъём':'Лёг спать'}<input type="time" id="${k}" value="${i?prev?.b||'07:30':prev?.a||'23:30'}" oninput="if(bed.value&&wake.value)document.getElementById('total').textContent=hours(duration(bed.value,wake.value))"></label>`).join('')}</div><button style="width:100%" onclick="sleepSave()">${s?'Обновить':'Записать'} сон</button><h2 style="margin-top:18px">Как прошёл подъём?</h2>${faces('Утро',get('Утро')?.v)}</section></div>
+<div><section id="body" style="scroll-margin-top:12px"><h2>Карта тела</h2><p>Коснитесь участка, чтобы отметить боль или добавить фото.</p><div class="row equal">${btn('Спереди','flip(false)',!back)+btn('Сзади','flip(true)',back)}</div>${map}<div class="wrap">${[...new Set(all.map(r=>r.type).filter(z=>zones.includes(z)))].slice(0,3).map(z=>btn(z,'form('+zones.indexOf(z)+')')).join('')}</div>${zoneSelect('',"if(this.value)form(+this.value);this.value=''")}</section>
+<button style="width:100%;margin-bottom:14px" onclick="form(-1)">＋ Заметка или фото</button></div></div>
+<section><h2>Записи за день</h2>${entries(rows)}</section>`
+}
+function flip(v){back=v;render()}
+function form(i){
+pics=[]
+$('edit').innerHTML=`<div class="row"><b>${zones[i]||'Заметка'}</b>${btn('×',"$('edit').close()")}</div>${i<0?'':`<p>Сила боли · <strong id="score">0</strong> из 10</p><input aria-label="Сила боли" type="range" min="0" max="10" value="0" id="pain" oninput="$('score').textContent=this.value"><div class="row"><small>Боли нет</small><small>Максимальная</small></div><div class="wrap">${['Ноет','Колет','Тянет','Жжёт','Отёк'].map(n=>btn(n,"this.classList.toggle('on')")).join('')}</div>`}<textarea id="note" placeholder="Что заметили?" rows="2"></textarea><div id="preview"></div><label class="file" style="display:block;text-align:center">＋ Добавить фото<input hidden type="file" multiple accept="image/*" onchange="photos(this)"></label><button class="primary" id="commit" onclick="commit(${i})">Сохранить</button>`
+$('edit').showModal()}
+function commit(i){let note=[...$('edit').querySelectorAll('.on')].map(b=>b.textContent).concat($('note').value.trim()).filter(Boolean).join(' · ')
+if(i<0&&!note&&!pics.length)return $('note').focus()
+save(zones[i]||'Заметка',i<0?0:+$('pain').value,{note,pics})}
+async function photos(input){
+let list=pics,button=$('commit');button.disabled=input.disabled=true
+try{for(let file of input.files){let im=await createImageBitmap(file),c=document.createElement('canvas'),k=Math.min(1,1400/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();list.push(c.toDataURL('image/jpeg',.84));if(list===pics)previewPics()}}
+catch{alert('Не удалось прочитать фото. Попробуйте JPEG или PNG.')}finally{button.disabled=input.disabled=false;input.value=''}}
+function previewPics(){$('preview').innerHTML=pics.map((p,i)=>`<img src="${p}" alt="Убрать фото" onclick="pics.splice(${i},1);previewPics()">`).join('')+'<small>Нажмите на фото, чтобы убрать</small>'}
+function trends(){
+let dates=Array.from({length:period},(_,i)=>shift(day,i-period+1)),rows=all.filter(r=>dates.includes(r.day)&&r.type===metric).sort((a,b)=>b.day.localeCompare(a.day)),waterMode=metric==='Вода',painMode=zones.includes(metric)
+let values=dates.map(d=>{let v=rows.filter(r=>r.day===d).map(r=>r.v);return !v.length?null:waterMode?v.reduce((a,b)=>a+b):painMode?Math.max(...v):v[0]})
+let max=painMode?10:Math.max(1,...values)
+$('app').innerHTML=`<h1>Динамика</h1><section><div class="wrap">${[...new Set([...all.map(r=>r.type),...types])].map(z=>btn(z,`metric='${z}';render()`,metric===z)).join('')}</div>${zoneSelect(metric,"if(this.value){metric=zones[+this.value];render()}")}<div class="row" style="margin:18px 0"><b>${metric}</b><div class="row">${[7,30].map(n=>btn(n+' дн.','period='+n+';render()',period===n)).join('')}</div></div>
+${metric==='Заметка'?'':`<small>${painMode?'Максимальная боль за день, 0–10':waterMode?'Всего за день, мл':metric==='Сон'?'Длительность, часы':'Последняя оценка за день, 1–5'} · Пропуски отмечены серым</small><div class="bars">${values.map((v,i)=>`<div title="${fmt(dates[i])} · ${v??'нет записи'}" style="height:${v==null?3:6+135*v/max}px;background:${v==null?'#dce4df':painMode?'#ea996f':'#79bcaa'}"><span>${period===7&&v!=null?metric==='Сон'?+(v/60).toFixed(1):v:''}</span></div>`).join('')}</div>` }
+<div class="row"><small>${fmt(dates[0])}</small><small>${fmt(day)}</small></div></section><section><h2>История · ${metric}</h2>${entries(rows)}</section>`
+}
+bodyMap([]);back=true;bodyMap([]);back=false
+</script></html>
