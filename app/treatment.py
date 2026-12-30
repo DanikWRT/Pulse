@@ -196,6 +196,10 @@ def perform(c,a,tz):
         c.execute('delete from events where source=?',(a['source'],))
         c.execute('delete from sources where id=?',(a['source'],))
         return {}
+    return change_slot(c,a)
+
+def change_slot(c,a):
+    op=a['op']
     s=one(c,'select s.*,p.tz from slots s join courses p on p.id=s.course where s.id=?',(a['id'],))
     require(not c.execute('select 1 from doses where slot=?',(s['id'],)).fetchone(),'Уже отмечено')
     if op in ('skip','restore'):

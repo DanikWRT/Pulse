@@ -27,3 +27,6 @@ qr.sha256
 ritm.conf
 .DS_Store
 Thumbs.db
+
+telegram.json
+telegram.tmp

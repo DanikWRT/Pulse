@@ -137,9 +137,14 @@ with tempfile.TemporaryDirectory() as temp:
             assert all(x['offset']==('after' if days=='14' else -30) for x in draft['times'])
         assert rx('Демо 1 таб через день 14 дней')['complex']
         assert 'duration' not in clean(dict(quote='Демо на 10 дней'),'pack')
+        assert not request('telegram',dict(op='status'))['connected']
+        request('telegram',dict(op='setup',token='bad'),400)
+        import telegram_checks
+        telegram_checks.check(temp)
         import gc
         gc.collect()
         request('logout',b'',204)
+        request('telegram',dict(op='status'),401)
         request('feed',status=401)
         print('HTTP smoke OK')
     finally:

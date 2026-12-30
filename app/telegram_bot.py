@@ -1,0 +1,215 @@
+"""Single private Telegram chat for a single-owner Pulse installation."""
+import json, os, re, secrets, threading, time, urllib.request
+from datetime import datetime, timedelta
+from contextlib import closing
+import ritm as r
+import treatment as t
+import journal
+
+path=r.data/'telegram.json'
+lock=threading.RLock()
+wake=threading.Event()
+health=''
+revision=secrets.token_hex(8)
+
+def load():
+    return json.loads(path.read_text('utf8')) if path.exists() else {}
+
+def store(cfg):
+    tmp=path.with_suffix('.tmp')
+    with os.fdopen(os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w',encoding='utf8') as f:
+        json.dump(cfg,f)
+    os.replace(tmp,path)
+
+class Failed(Exception):pass
+
+def call(cfg,method,**payload):
+    url='https://api.telegram.org/bot'+cfg['token']+'/'+method
+    req=urllib.request.Request(url,json.dumps(payload).encode(),{'Content-Type':'application/json'})
+    try:
+        with urllib.request.urlopen(req,timeout=12) as res:body=json.load(res)
+        if body.get('ok'):return body['result']
+    except Exception:pass
+    raise Failed('Telegram недоступен. Проверьте сеть и токен отдельного бота.')
+
+def init():
+    with closing(r.db()) as c,c:
+        c.execute('''create table if not exists tg_sent(
+        code text primary key,slot text unique,stamp text,msg integer,session text)''')
+
+def settings(a):
+    global health
+    op=a['op']
+    if op=='revision':return dict(revision=revision)
+    if op=='setup':
+        token=a['token'].strip()
+        t.require(re.fullmatch(r'[0-9]{5,16}:[a-zA-Z0-9_-]{25,100}',token),'Проверьте токен BotFather.')
+        cfg=dict(token=token)
+        me=call(cfg,'getMe')
+        t.require(not call(cfg,'getWebhookInfo')['url'],'Этот бот уже подключён к другому сервису. Создайте отдельного бота.')
+        cfg.update(bot=me['username'],session=secrets.token_hex(12))
+    with lock:
+        current=load()
+        if op=='setup':
+            t.require(not current,'Сначала отключите прежнего бота.')
+            current=cfg
+            health=''
+        if op=='disconnect':
+            path.unlink(missing_ok=True)
+            with closing(r.db()) as c,c:c.execute('delete from tg_sent')
+            health=''
+            return {}
+        if op in ('setup','link'):
+            t.require(current and not current.get('chat'))
+            current.update(link=secrets.token_urlsafe(24),expires=time.time()+600,pending=None)
+            store(current)
+            wake.set()
+        if op=='approve':
+            pending=current.get('pending')
+            t.require(pending and pending['id']==a.get('id') and current['expires']>time.time(),'Ссылка устарела. Создайте новую.')
+            current.update(chat=pending['id'],since=time.time(),pending=None,link='')
+            store(current)
+            wake.set()
+        if op=='test':
+            t.require(current.get('chat'))
+            call(current,'sendMessage',chat_id=current['chat'],text='Pulse · проверка связи. Уведомления подключены.')
+        active=current.get('expires',0)>time.time()
+        return dict(bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
+                    pending=current.get('pending') if active else None,
+                    link=current.get('link') if active else None)
+
+def get_slot(c,sid):
+    rows=t.rows(c,'''select s.*,p.med,p.tz,p.important,m.name,m.form,m.mg,d.event,
+        json_extract(e.body,'$.at') logged from slots s join courses p on p.id=s.course
+        join meds m on p.med=m.id left join doses d on d.slot=s.id left join events e on e.id=d.event
+        where s.id=?''',(sid,))
+    return rows[0] if rows else None
+
+def state(s,stamp):
+    if not s:return 'Приём удалён из плана'
+    if s['event']:return '✅ Принято · '+journal.convert(s['logged'],journal.UTC,journal.zone(s['tz'])).replace('T',' ')
+    if s['skipped']:return 'Пропущено'
+    if s['at']!=stamp:return 'Перенесено на '+s['at']
+    if s['day']!=t.now(journal.zone(s['tz']))[:10]:return 'День завершён · без отметки'
+    return ''
+
+def title(s):
+    if not s:return 'Pulse'
+    return ('⚑ Важный приём\n' if s['important'] else '')+s['name']+' · '+s['qty']+' × '+s['form']+(
+        ' · '+s['mg']+' мг на единицу' if s['mg']!='0' else '')+'\n'+s['day']+' · '+s['at']+' · '+s['tz']
+
+def keyboard(code,menu='main'):
+    def btn(label,action):return dict(text=label,callback_data=code+':'+action)
+    back=btn('Назад','main')
+    if menu=='delay':rows=[[btn('+'+str(n)+' мин',str(n)) for n in (15,30,60)],[back]]
+    elif menu=='confirm':rows=[[btn('Подтвердить пропуск','skip'),back]]
+    else:rows=[[btn('✅ Принял по плану','take')],[btn('Перенести','delay'),btn('Пропустить','confirm')]]
+    return dict(inline_keyboard=rows)
+
+def action(cfg,q):
+    global revision
+    msg=q.get('message',{})
+    chat=msg.get('chat',{})
+    if not cfg.get('chat') or chat.get('type')!='private' or chat.get('id')!=cfg['chat'] or q['from']['id']!=cfg['chat']:
+        return 'Нет доступа'
+    code,_,op=q.get('data','').partition(':')
+    with closing(r.db()) as c,c:
+        c.execute('begin immediate')
+        rows=t.rows(c,'select * from tg_sent where code=? and msg=? and session=?',(code,msg.get('message_id'),cfg['session']))
+        if not rows:return 'Уведомление устарело'
+        row=rows[0];s=get_slot(c,row['slot'])
+        status=state(s,row['stamp'])
+        if status:return status
+        tz=journal.zone(s['tz']);now=t.now(tz)
+        t.require(s['day']+'T'+s['at']<=now,'Время ещё не наступило')
+        if op in ('main','delay','confirm'):
+            c.commit()
+            call(cfg,'editMessageReplyMarkup',chat_id=cfg['chat'],message_id=row['msg'],reply_markup=keyboard(code,op))
+            return ''
+        if op=='take':
+            t.record(c,dict(med=s['med'],slot=s['id'],qty=s['qty'],at=now,source=t.uid(),text='Telegram · принято по плану'),tz)
+            result='Приём записан · '+now[-5:]
+        elif op=='skip':
+            t.change_slot(c,dict(op='skip',id=s['id']))
+            result='Пропуск отмечен'
+        elif op in ('15','30','60'):
+            new=datetime.fromisoformat(now)+timedelta(minutes=int(op))
+            t.require(new.date().isoformat()==s['day'],'Перенос возможен только в пределах дня.')
+            clock=new.strftime('%H:%M')
+            journal.convert(new.isoformat(),tz,journal.UTC)
+            t.change_slot(c,dict(op='move',id=s['id'],time=clock))
+            result='Перенесено на '+clock
+        else:return 'Неизвестное действие'
+    revision=secrets.token_hex(8)
+    return result
+
+def handle(cfg,update):
+    msg=update.get('message',{})
+    chat=msg.get('chat',{})
+    if (cfg.get('link') and cfg['expires']>time.time() and chat.get('type')=='private'
+        and chat.get('id')==msg.get('from',{}).get('id') and msg.get('text')=='/start '+cfg['link']):
+        cfg.update(link='',pending=dict(id=chat['id'],name=msg['from'].get('first_name','')[:64]))
+        store(cfg)
+        call(cfg,'sendMessage',chat_id=chat['id'],text='Вернитесь в Pulse и подтвердите подключение этого чата.')
+    if 'callback_query' in update:
+        q=update['callback_query']
+        try:answer=action(cfg,q)
+        except t.Invalid as ex:answer=str(ex)
+        except Exception:answer='Проверьте план в Pulse.'
+        call(cfg,'answerCallbackQuery',callback_query_id=q['id'],text=answer)
+
+def sync(cfg):
+    if not cfg.get('chat'):return
+    with closing(r.db()) as c:
+        for row in t.rows(c,'select * from tg_sent where session=?',(cfg['session'],)):
+            s=get_slot(c,row['slot'])
+            status=state(s,row['stamp'])
+            if not status:continue
+            try:
+                call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=row['msg'],
+                     text=title(s)+'\n'+status,reply_markup=dict(inline_keyboard=[]))
+            except Failed:pass
+            with c:c.execute('delete from tg_sent where code=?',(row['code'],))
+        for zone, in c.execute('select distinct tz from courses').fetchall():
+            tz=journal.zone(zone);now=t.now(tz)
+            ids=c.execute('''select s.id from slots s join courses p on s.course=p.id
+                where p.tz=? and s.day=? and s.at<=? and not s.skipped
+                and not exists(select 1 from doses where slot=s.id)
+                and not exists(select 1 from tg_sent where slot=s.id) order by s.at''',(zone,now[:10],now[-5:])).fetchall()
+            for sid, in ids:
+                s=get_slot(c,sid)
+                if not s or state(s,s['at']) or s['at']>now[-5:]:continue
+                due=datetime.fromisoformat(s['day']+'T'+s['at']).replace(tzinfo=tz).timestamp()
+                if due<int(cfg['since']//60)*60 or not 0<=time.time()-due<3600:continue
+                code=secrets.token_urlsafe(16)
+                sent=call(cfg,'sendMessage',chat_id=cfg['chat'],text=title(s),reply_markup=keyboard(code))
+                with c:c.execute('insert into tg_sent values(?,?,?,?,?)',(code,sid,s['at'],sent['message_id'],cfg['session']))
+
+def worker():
+    global health
+    while True:
+        try:
+            with lock:cfg=load()
+            if not cfg:
+                wake.wait(30);wake.clear();continue
+            with lock:
+                latest=load()
+                if latest.get('session')!=cfg['session']:continue
+                sync(latest)
+            updates=call(cfg,'getUpdates',offset=cfg.get('offset',0),timeout=4,allowed_updates=['message','callback_query'])
+            with lock:
+                current=load()
+                if current.get('session')!=cfg['session']:continue
+                for update in updates:
+                    try:handle(current,update)
+                    finally:
+                        current['offset']=update['update_id']+1
+                        store(current)
+                health=''
+        except Exception:
+            health='Нет связи с ботом. Проверьте токен и сеть. Повторяю подключение.'
+            wake.wait(15);wake.clear()
+
+def start():
+    init()
+    threading.Thread(target=worker,daemon=True,name='pulse-telegram').start()

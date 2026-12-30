@@ -5,7 +5,7 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 import ritm as r
 from history_engine import compare
-import accounts,journal,treatment,speech,rx_import
+import telegram_bot,accounts,journal,treatment,speech,rx_import
 host=accounts.host
 with r.db() as c:c.execute('create table if not exists daily(day text primary key,fried integer check(fried in (0,1)))')
 c.close()
@@ -20,6 +20,10 @@ class Portal(r.Handler):
             p=self.path
             if accounts.route(self,post) is not True:return
             self.tz=journal.zone(self.headers.get('X-Zone','UTC'))
+            if p=='/telegram' and post:
+                n=int(self.headers.get('Content-Length',0));r.check(0<n<2048)
+                try:return self.reply(telegram_bot.settings(json.loads(self.rfile.read(n))))
+                except (treatment.Invalid,telegram_bot.Failed) as ex:return self.reply(dict(error=str(ex)),400)
             if p in ('/rx-read','/rx-save') and post:
                 try:
                     n=int(self.headers.get('Content-Length',0))
@@ -95,4 +99,5 @@ if __name__=='__main__':
         context.load_cert_chain(directory/'server.crt',directory/'server.key')
     with ThreadingHTTPServer((accounts.bind,accounts.port),Portal) as server:
         print(f'Pulse: {accounts.origin}/  |  Access file: {accounts.keyfile}',flush=True)
+        telegram_bot.start()
         server.serve_forever()

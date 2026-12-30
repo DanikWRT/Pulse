@@ -392,10 +392,15 @@ async function reminder(){
  $('remind').hidden=!due.length&&!next
  }catch{}
 }
-async function plan(day=planDay||local().slice(0,10)){
- planDay=day;await updatePlan()
+async function plan(day=planDay||local().slice(0,10),marker=null){
+ if(marker){
+  const fresh=await medAPI('board',{day})
+  if(!marker.isConnected||!$('modal').open||planDay!==day)return
+  boardData=fresh
+ }else{planDay=day;await updatePlan()}
  let b=boardData
  panel('План лечения',`<button class="main wide" style="margin-bottom:14px" onclick="rxResume()">${rxDraft||rxPhotos.length?'Продолжить импорт по фото':'Импорт по фото · Qwen'}</button><div class="row"><button onclick="moveDay(-1)">‹</button><input type="date" value="${day}" onchange="if(this.value)plan(this.value)"><button onclick="moveDay(1)">›</button><button onclick="plan(local().slice(0,10))">Сегодня</button></div>
+ <button id="tgPlan" class="wide" onclick="telegram()">Уведомления в Telegram</button>
  <p><small>Приёмы указаны в поясе курса. Напоминания на странице работают, пока дневник открыт.</small></p>
  ${b.slots.map((s,i)=>{
  let m=medName(s.med),label={taken:'Принято',skip:'Пропущено',later:'По плану',missed:'Нет отметки',due:'Время прошло'}[s.status]
@@ -568,6 +573,7 @@ async function settings(){
  show(`<div class="row"><h2>Настройки</h2>${closeBtn}</div>
  ${a.registered?'<p>Логин настроен. На других устройствах используйте пароль или QR.</p>':'<form id="signup"><h2>Вход без QR</h2><input class="wide" name="username" autocomplete="username" minlength="2" maxlength="64" required placeholder="Придумайте логин"><input type="password" class="wide" name="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Пароль · от 12 символов" required><input type="password" class="wide" name="repeat" autocomplete="new-password" placeholder="Повторите пароль" required><button class="main wide">Создать логин и пароль</button><p id="accountError"></p></form>'}
  <h2>Часовой пояс</h2><select class="wide" id="timeZone"><option value="">Авто · ${esc(deviceZone())}</option>${opts(zones,config.zone)}</select><p><small>Время хранится в UTC. Лента и дни анализа пересчитываются для выбранного пояса.</small></p>
+ <button class="wide" onclick="telegram()">Уведомления в Telegram</button>
  ${routineForm(routine)}
  <h2>Мои объёмы · мл</h2><div class="fields">${[['glass','Стакан',250],['cup','Чашка',200],['sip','Глоток',15]].map(([k,label,d])=>`<label>${label}<input type="number" min="1" max="3000" id="${k}" value="${config[k]||d}"></label>`).join('')}</div>
  <p><small>Для фраз без точного объёма. Такие значения помечены ≈.</small></p>
@@ -744,6 +750,58 @@ catch{say('Не удалось распознать речь')}finally{btn.textC
 r.start();btn.textContent='■ Стоп';setTimeout(()=>{if(r.state==='recording')r.stop()},90000)
 }catch{stream?.getTracks().forEach(t=>t.stop());say('Нет доступа к микрофону')}finally{btn.disabled=false}}
 $('filter').innerHTML=opts(['Все события',...kinds]);$('msg').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!$('send').disabled)extract()}
+let telegramRevision='',telegramDirty=false
+async function telegram(op='status',extra={}){
+ let a
+ try{a=await api('telegram',{op,...extra})}
+ catch(e){if($('error'))$('error').textContent=e.message;else say(e.message);return}
+ const privacy='<p><small>В личный чат Telegram будут отправляться название, количество, форма препарата, содержание вещества, время и отметка важности. Учитывайте видимость уведомлений на экране блокировки.</small></p>'
+ const disconnect='<button class="wide" onclick="if(confirm(\'Отключить Telegram и удалить токен с сервера?\'))telegram(\'disconnect\')">Отключить и удалить токен</button>'
+ let body=''
+ if(!a.bot)body=`<p>1. Откройте <a target="_blank" rel="noopener noreferrer" href="https://t.me/BotFather">@BotFather</a> в Telegram. Отправьте <b>/newbot</b> и создайте отдельного бота для Pulse.</p>
+ <p>2. Вставьте полученный токен здесь. Он сохранится только на сервере Pulse вне дневника.</p>
+ <form onsubmit="event.preventDefault();connectTelegram(this)"><input class="wide" type="password" name="token" autocomplete="off" placeholder="Токен от BotFather" required><button class="main wide">Подключить бота</button></form>`
+ else if(a.connected)body=`<p>✓ @${esc(a.bot)} · чат подключён</p><p>В назначенное время бот пришлёт напоминание. «Принял по плану» записывает всю запланированную дозу на момент нажатия. Для другой дозы или времени откройте план в Pulse.</p>
+ <button class="main wide" onclick="telegram('test')">Отправить проверочное сообщение</button>${op==='test'?'<p>Отправлено</p>':''}`
+ else if(a.pending)body=`<p>Запрос от ${esc(a.pending.name)} · Telegram ID ${a.pending.id}</p>
+ <p>Подтвердите, только если это ваш личный чат.</p>${privacy}
+ <button class="main wide" onclick="telegram('approve',{id:${a.pending.id}})">Подтвердить и включить уведомления</button>
+ <button class="wide" onclick="telegram('link')">Отклонить и создать новую ссылку</button>`
+ else body=`<p>@${esc(a.bot)}</p>${a.link?`<p>3. Откройте бота и нажмите «Запустить». Ссылка действует 10 минут. Никому её не пересылайте.</p>
+ <a href="https://t.me/${encodeURIComponent(a.bot)}?start=${encodeURIComponent(a.link)}" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram ↗</a>
+ <p>Вернитесь сюда после запуска бота.</p><button class="wide main" onclick="telegram()">Проверить подключение</button>`:'<p>Срок ссылки истёк.</p>'}
+ <button class="wide" onclick="telegram('link')">Новая ссылка</button>`
+ panel('Telegram',body+(a.error?'<p class="rxWarn">'+esc(a.error)+'</p>':'')+(a.pending?'':privacy)+(a.bot?disconnect:'')+'<p><small>Напоминания требуют работающего IceBook и доступа к Telegram. Проверьте доставку тестовым сообщением.</small></p><button class="wide" onclick="plan()">К плану</button>')
+}
+async function connectTelegram(form){
+ const token=form.elements.token.value.trim()
+ form.elements.token.value='';form.querySelector('button').disabled=true
+ try{await telegram('setup',{token})}finally{form.querySelector('button').disabled=false}
+}
+let tgChecking=false
+async function checkTelegram(){
+ if(document.hidden||tgChecking)return
+ tgChecking=true
+ try{
+  const {revision}=await api('telegram',{op:'revision'})
+  if(telegramRevision&&revision!==telegramRevision)telegramDirty=true
+  telegramRevision=revision
+  if(!telegramDirty)return
+  const modal=$('modal')
+  if(modal.open&&!$('tgPlan'))return
+  const marker=$('tgPlan'),scroll=modal.scrollTop
+  await refresh()
+  if(marker&&marker.isConnected&&modal.open){
+   await plan(planDay,marker)
+   if($('tgPlan'))modal.scrollTop=scroll
+  }
+  telegramDirty=false
+ }catch{}finally{tgChecking=false}
+}
+setInterval(checkTelegram,10000)
+document.addEventListener('visibilitychange',checkTelegram)
+checkTelegram()
+
 setInterval(()=>{if(!document.hidden)reminder()},60000);banner();$('msg').addEventListener('input',()=>{if(!$('msg').value){voice=false;startVoice=null}})
 let currentZone=tz(),currentDay=local().slice(0,10)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){reminder();let d=local().slice(0,10);if(tz()!==currentZone||currentDay!==d){currentZone=tz();currentDay=d;banner();refresh()}}})
