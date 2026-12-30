@@ -5,7 +5,7 @@ import re
 import journal
 import ritm as r
 
-COMMANDS={'/water':'water','/food':'food','/meds':'meds','/today':'all'}
+COMMANDS={'/drinks':'drinks','/water':'water','/food':'food','/meds':'meds','/today':'all'}
 
 def is_question(text):
     s=text.casefold().replace('ё','е').strip()
@@ -19,6 +19,8 @@ def topics(s):
     if re.search(r'\b(?:вод[аыуеой]|водич\w*|гидратац\w*)\b',s):result.append('water')
     if re.search(r'\b(?:ел[аи]?|съел[аи]?|кушал[аи]?|поел[аи]?|еда|еды|еде|питание|питанию|рацион\w*|завтрак\w*|обед\w*|ужин\w*)\b',s):result.append('food')
     if re.search(r'\b(?:препарат\w*|лекарств\w*|таблет\w*|капсул\w*|прием\w*|принял[аи]?|принять|осталось выпить|осталось по плану)\b',s):result.append('meds')
+    if re.search(r'\bалкогол\w*',s):result.append('alcohol')
+    if re.search(r'\b(?:напит\w*|жидкост\w*)\b',s):result.append('drinks')
     return result
 
 def day_plan(c,day,tz,now):
@@ -44,6 +46,18 @@ def daily(c,events,day,tz,now,requested):
         amount=('≈ ' if any(e.get('estimated') for e in known) else '')+str(total)+' мл'
         lines.append('💧 Вода · '+(amount if known else 'нет записей с объёмом'))
         if len(known)<len(drinks):lines.append('Без указания объёма · '+str(len(drinks)-len(known)))
+    for kind in ('Напиток','Алкоголь'):
+        if 'drinks' not in requested and not (kind=='Алкоголь' and 'alcohol' in requested):continue
+        items=[e for e in events if e['kind']==kind]
+        if not items:
+            lines.append(kind+' · нет записей')
+            continue
+        known=[e for e in items if e['value'] is not None]
+        total=sum(e['value'] for e in known)
+        amount=('≈ ' if any(e.get('estimated') for e in known) else '')+str(total)+' мл'
+        lines.append(kind+' · '+(amount if known else 'объём не указан'))
+        for e in items:
+            lines.append(e['at'][-5:]+' · '+e['title']+(' · без объёма' if e['value'] is None else ''))
     if 'food' in requested:
         lines.append('🍽 Еда')
         lines.extend([e['at'][-5:]+' · '+e['title'] for e in events if e['kind']=='Еда'] or ['Нет записей о еде.'])
@@ -96,8 +110,8 @@ def answer(c,text,when,tz):
         except ValueError:return 'Проверьте дату. Например, 15.12.2025.'
     requested=topics(s)
     if cmd in COMMANDS:requested=[COMMANDS[cmd]]
-    if not requested and re.search(r'\b(?:сколько (?:я )?(?:сегодня )?выпил[аи]?|сколько (?:я )?пил[аи]?)\b',s):requested=['water']
-    if 'all' in requested or not requested and re.search(r'\b(?:сводка|итоги)\b',s):requested=['water','food','meds']
+    if not requested and re.search(r'\b(?:сколько (?:я )?(?:сегодня )?выпил[аи]?|сколько (?:я )?пил[аи]?)\b',s):requested=['water','drinks']
+    if 'all' in requested or not requested and re.search(r'\b(?:сводка|итоги)\b',s):requested=['water','drinks','food','meds']
     events=sorted((e for e in journal.Calendar(c,tz).items() if e.get('at')),key=lambda e:e['at'])
     complex_query=re.search(r'недел|месяц|\bгод|январ|феврал|март|апрел|мая|июн|июл|август|сентябр|октябр|ноябр|декабр|\bдн[яе]|дней|связ|сравн|влия|почему|причин|закономер|когда|последн|обычно|средн|часто|истори|за все|период|спал|сон\b|симптом|бол[ьеия]|самочувств|норм[ау]|диагноз|калори|белк|жир[аы]|углевод|утром|вечером|по дням|раньше|\d{4}-\d\d-',s)
     multiple=len(re.findall(r'\b(?:сегодня|вчера|позавчера|завтра|\d{1,2}\.\d{1,2})\b',s))>1

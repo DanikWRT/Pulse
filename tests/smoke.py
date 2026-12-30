@@ -103,7 +103,14 @@ with tempfile.TemporaryDirectory() as temp:
                 ('половина бутылки спорт',500),('четверть термоса',150),('750 мл',750),('выпил 200 мл из бутылки 2 л',200),
                 ('из бутылки 2 л',None),('два стакана',500),('выпил литр воды',1000),('бутылка дом',2000)]:
             assert volume(phrase,prefs)[0]==want,(phrase,volume(phrase,prefs))
-        from hydration import simple_water
+        from hydration import simple_water,beverage
+        for phrase,kind,ml in [('Два бокала шампанского, 350 мл','Алкоголь',350),
+                ('Бокал красного вина','Алкоголь',None),('Выпил водку 50 мл','Алкоголь',50),
+                ('Два бокала пива по 300 мл','Алкоголь',600),('Безалкогольное пиво 0,5 л','Напиток',500),
+                ('Глоток сока','Напиток',15),('Чашка кофе','Напиток',200),('Две чашки чая, всего 400 мл','Напиток',400),('250 мл минеральной воды','Вода',250)]:
+            drink=beverage(dict(event,title=phrase),phrase,prefs,True)
+            assert (drink['kind'],drink['value'])==(kind,ml),drink
+        assert beverage(dict(event,title='Вода 100 мл'),'Вода 100 мл и вино 150 мл',prefs,False)['kind']=='Вода'
         for line in ('Не выпил стакан воды','Вчера выпил стакан воды','Выпил воды и поел','Выпил бутылку воды','Выпил 2 стакана воды?'):
             assert simple_water(line,prefs,event['at']) is None
         for line,ml in [('Выпил половину бутылки 2 литра воды',1000),('Выпил четверть термоса воды',150),('Выпил 250мл воды',250)]:

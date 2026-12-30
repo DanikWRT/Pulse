@@ -331,7 +331,7 @@ async function spoken(answer=''){
   }else{
    d.events=a.events
    await api('save',d)
-   summary=d.events.map(e=>e.title+(e.kind==='Вода'&&e.value?' · '+e.value+' мл':'')).join(' · ')
+   summary=d.events.map(e=>e.title+(liquid(e.kind)&&e.value?' · '+e.value+' мл':'')).join(' · ')
   }
   clearVoice();$('msg').value='';removePhoto();saved(d.source,summary+(a.notice?' · '+a.notice:''))
   refresh().catch(()=>say('Обновите ленту'))
@@ -519,7 +519,7 @@ async function pastList(course){
 }
 function csvForm(){
  panel('Перенос дневника',`<p>CSV в UTF-8 · до 2000 строк · ${esc(tz())}</p>
- <small>Вода, Еда, Сон, Пробуждение, Самочувствие, Симптом, Активность, Заметка. Для препаратов откройте «Курсы» в плане лечения.</small>
+ <small>Вода, Напиток, Алкоголь, Еда, Сон, Пробуждение, Самочувствие, Симптом, Активность, Заметка. Для препаратов откройте «Курсы» в плане лечения.</small>
  <pre style="overflow:auto">дата;время;тип;описание;значение;область
 2025-12-15;08:30;Вода;Стакан;250;
 2025-12-15;12:10;Симптом;Боль;4;Живот</pre>
@@ -631,7 +631,7 @@ async function insights(){
 
 
 
-const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),kinds='Вода Еда Сон Пробуждение Самочувствие Симптом Лекарство Активность Заметка'.split(' '),dateLabel=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),opts=(list,v)=>list.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),kinds='Вода Напиток Алкоголь Еда Сон Пробуждение Самочувствие Симптом Лекарство Активность Заметка'.split(' '),dateLabel=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),opts=(list,v)=>list.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
 let rows=[],pic='',voice=false,draft,editing,analytics=false,timer,rec,stream,back=false,clearInput=false
 function say(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
 async function api(path,body,zone=tz()){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':zone,'X-Diary':diaryScope},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':zone,'X-Diary':diaryScope}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
@@ -649,7 +649,8 @@ $('send').disabled=true;$('hint').textContent='Разбираю события�
 try{let a=await api('parse',d);d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
 catch(e){$('hint').textContent=e.message}finally{$('send').disabled=false;statusCheck()}}
 function openDraft(d,expand=false,clear=false,id=null){draft=d;editing=id;clearInput=clear;draw(expand)}
-function unit(k){return k==='Вода'?'мл':k==='Симптом'?'/10':['Самочувствие','Пробуждение'].includes(k)?'/5':''}
+function liquid(k){return ['Вода','Напиток','Алкоголь'].includes(k)}
+function unit(k){return liquid(k)?'мл':k==='Симптом'?'/10':['Самочувствие','Пробуждение'].includes(k)?'/5':''}
 function desc(e){let out=[e.title,e.title.toLowerCase().includes(e.zone.toLowerCase())?'':e.zone,e.value==null?'':(e.estimated?'≈ ':'')+e.value+' '+unit(e.kind)].filter(Boolean).join(' · ');if(e.kind==='Сон'&&e.end&&e.at){let m=(new Date(e.end)-new Date(e.at))/60000;out+=' · '+Math.floor(m/60)+' ч '+m%60+' мин'}return esc(out+(e.state?' · '+e.state:'')+(e.foods?.length?' · '+e.foods.join(', '):''))}
 function when(e){return e.at?(e.precision==='примерно'?'≈ ':'')+e.at.replace('T',' ')+(e.end?' → '+e.end.replace('T',' '):''):'Время не указано'}
 function draw(expand=false){
@@ -664,7 +665,7 @@ ${e.kind==='Симптом'?`<label>Название для анализа<input
 ${['Симптом','Сон','Самочувствие','Пробуждение'].includes(e.kind)?`<label>Словесная отметка<select class="wide" onchange="draft.events[${i}].state=this.value"><option value="">Не указано</option>${opts(e.kind==='Симптом'?['есть','нет']:['хорошо','плохо'],e.state)}</select></label>`:''}
 <input class="wide" placeholder="Область тела"   maxlength="80" value="${esc(e.zone)}" oninput="draft.events[${i}].zone=this.value">
 ${draft.events.length>1?`<button onclick="draft.events.splice(${i},1);draw()">Убрать событие</button>`:''}</details></section>`).join('')+`<div class="row">${editing?'<button onclick="erase()">Удалить</button>':'<button onclick="draft.events.push(blank());draw(true)">＋ Событие</button>'}<button class="main" onclick="commit(this)">Сохранить · ${draft.events.length}</button></div>`)}
-function changeKind(i,k){delete draft.events[i].state;delete draft.events[i].foods;delete draft.events[i].symptom;delete draft.events[i].estimated;draft.events[i].kind=k;draft.events[i].value=null;draw(true)}
+function changeKind(i,k){delete draft.events[i].state;delete draft.events[i].foods;delete draft.events[i].symptom;delete draft.events[i].estimated;if(!liquid(k)||!liquid(draft.events[i].kind))draft.events[i].value=null;draft.events[i].kind=k;draw(true)}
 function setTime(i,f,input){let e=draft.events[i];e[f]=input.value;if(f==='at'){e.precision=e.at?'точно':'неизвестно';input.closest('details').querySelector('.precision').value=e.precision}}
 async function commit(b){b.disabled=true;try{await api(editing?'edit':'save',editing?{id:editing,event:draft.events[0]}:draft);$('modal').close();if(clearInput&&$('msg').value.trim()===draft.text.trim()||clearInput&&draft.text==='Ручной ввод'){$('msg').value='';voice=false;if(pic===draft.pic)removePhoto()}$('search').value='';$('filter').selectedIndex=0;switchTab(false);await refresh();say('Сохранено')}catch(e){$('error').textContent=e.message+' · Укажите описание, проверьте время и диапазон оценки.'}finally{b.disabled=false}}
 async function erase(){if(confirm('Удалить событие?')){await api('delete',{id:editing});$('modal').close();await refresh()}}
@@ -754,9 +755,9 @@ let drinks=rows.filter(e=>dayOf(e)===today&&e.kind==='Вода');$('water').text
 $('chart').innerHTML=''
 if(analytics){
 let area=[...new Set(rows.filter(e=>e.kind==='Симптом'&&e.zone).map(e=>e.zone))]
-let vals=days.map(d=>{let a=list.filter(e=>dayOf(e)===d);if(!a.length)return null;if(!unit(f))return a.length;let n=a.filter(e=>e.value!=null).map(e=>e.value);return n.length?f==='Вода'?n.reduce((a,b)=>a+b):f==='Симптом'?Math.max(...n):n[0]:null})
+let vals=days.map(d=>{let a=list.filter(e=>dayOf(e)===d);if(!a.length)return null;if(!unit(f))return a.length;let n=a.filter(e=>e.value!=null).map(e=>e.value);return n.length?liquid(f)?n.reduce((a,b)=>a+b):f==='Симптом'?Math.max(...n):n[0]:null})
 let top=f==='Симптом'?10:Math.max(...vals,1)
-$('chart').innerHTML='<section>'+(f==='Симптом'?'<div class="wrap">'+area.map(z=>`<button onclick="$('search').value=this.textContent;render()">${esc(z)}</button>`).join('')+'</div>':'')+'<small>'+(f==='Вода'?'Сумма, мл':f==='Симптом'?'Максимальная боль /10':unit(f)?'Последняя оценка /5':'Количество событий')+' · Без времени — по дате записи</small><div class="bars">'+vals.map((n,i)=>`<div>${n??'–'}<i style="height:${n==null?1:4+85*n/top}px"></i>${days[i].slice(-2)}</div>`).join('')+'</div></section>'}
+$('chart').innerHTML='<section>'+(f==='Симптом'?'<div class="wrap">'+area.map(z=>`<button onclick="$('search').value=this.textContent;render()">${esc(z)}</button>`).join('')+'</div>':'')+'<small>'+(liquid(f)?'Сумма, мл':f==='Симптом'?'Максимальная боль /10':unit(f)?'Последняя оценка /5':'Количество событий')+' · Без времени — по дате записи</small><div class="bars">'+vals.map((n,i)=>`<div>${n??'–'}<i style="height:${n==null?1:4+85*n/top}px"></i>${days[i].slice(-2)}</div>`).join('')+'</div></section>'}
 let prev='',html=''
 for(let e of list){let d=dayOf(e),i=rows.indexOf(e);if(prev!==d){html+=(prev?'</div>':'')+'<h2 style="margin-top:17px">'+(d===local().slice(0,10)?'Сегодня · ':'')+dateLabel(d)+'</h2><div class="line">';prev=d}
 html+=`<article class="event"><div class="row"><span class="tag ${e.kind==='Вода'?'blue':e.kind==='Симптом'?'peach':e.kind==='Сон'?'purple':'active'}">${e.kind}</span><time>${e.at?(e.precision==='примерно'?'≈ ':'')+e.at.slice(-5)+(e.end?' → '+(dayOf(e)!==e.end.slice(0,10)?e.end.slice(5,10)+' ':'')+e.end.slice(-5):''):'Время неизвестно'}</time><button class="plain" onclick="editRow(${i})">Изменить</button></div><p>${desc(e)}</p>${e.pic?'<img loading="lazy" alt="Фото источника" onclick="zoom(this)" src="'+e.pic+'">':''}<button class="plain" onclick="patterns(${i})">Что было до события?</button><details><summary>${esc(e.mode)} · Источник</summary>${esc(e.text)}<br><small>${esc(e.model)} · ${e.created.replace('T',' ')}</small></details></article>`}

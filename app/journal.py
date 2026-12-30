@@ -42,10 +42,9 @@ def enrich(e,text,now,prefs,single):
         if 'не ' not in note:
             if re.search('разбит|плохо|ужасно',note):e['state']='плохо'
             elif re.search('отлично|хорошо|бодрым',note):e['state']='хорошо'
-    if e.get('kind')=='Вода':
-        line=(text if single else str(e.get('title',''))).lower()
-        from hydration import volume
-        e['value'],e['estimated']=volume(line,prefs)
+    if e.get('kind') in ('Вода','Напиток','Алкоголь'):
+        from hydration import beverage
+        beverage(e,text,prefs,single)
     if e.get('kind')=='Еда':
         e['foods']=e.get('foods') or []
         if not isinstance(e['foods'],list):raise ValueError()
@@ -72,6 +71,9 @@ def discover(events,until,rank,meds=None):
             for tag in e.get('foods',[]):
                 if tag.strip():meals[d].add(tag.strip().casefold())
         if k=='Вода' and v:water[d]+=v
+        if k in ('Напиток','Алкоголь') and v:
+            amounts=factors[k+' · объём напитка, мл']
+            amounts[d]=amounts.get(d,0)+v
         state=e.get('state','')
         if k=='Сон' and state in ('плохо','хорошо'):
             day=date.fromisoformat((e['end'] or e['at'])[:10])

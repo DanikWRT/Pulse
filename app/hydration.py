@@ -71,9 +71,47 @@ def volume(text,prefs):
     return None,True
 
 
+ALCOHOL=r'\b(?:алкогол\w*|шампанск\w*|пив[оауе]|пивом|вин[оауе]|вином|вин[ао]м|водк[ауие]|водкой|виски|коньяк\w*|лик[её]р\w*|просекко|сидр[ау]?|текил[ауы]|мартини|бренди|вермут\w*|джин[ау]?|ром[ау]?|настойк[ауи]|бурбон\w*|глинтвейн\w*|игристое|игристого)\b'
+OTHER=r'\b(?:ча[йяюем]|кофе|капучино|латте|эспрессо|американо|какао|сок[ауи]?|морс[ау]?|компот[ау]?|лимонад\w*|кефир[ау]?|молок[оау]|квас[ау]?|кол[ауые]|газировк\w*|энергетик\w*|смузи|напито[кч]\w*|тоник[ау]?|айран[ау]?|матча|комбуч\w*|кисель|коктейл\w*)\b'
+
+def drink_kind(line):
+    s=line.casefold()
+    if re.search(r'\bбезалкогольн\w*|\bбез алкоголя\b|\b0[,.]0\s*%',s):return 'Напиток'
+    if re.search(ALCOHOL,s):return 'Алкоголь'
+    if re.search(OTHER,s):return 'Напиток'
+    if re.search(r'\b(?:вод[ауые]|водой|водичк\w*|минералк\w*)\b',s):return 'Вода'
+
+def beverage(e,text,prefs,single):
+    title=e['title']
+    line=text if single else title
+    kind=drink_kind(line) or drink_kind(title)
+    alcohol_free=re.search(r'безалкогольн|без алкоголя|0[,.]0\s*%',line.casefold())
+    if kind=='Алкоголь' or (kind=='Напиток' and (e['kind']!='Алкоголь' or alcohol_free)):
+        e['kind']=kind
+    if e['kind']=='Вода' and kind is None and not re.search(r'глот|стакан|чашк|кружк',line.casefold()):
+        e['kind']='Напиток'
+    if e['kind']=='Вода':
+        e['value'],e['estimated']=volume(line,prefs)
+    else:
+        ml,est=volume(line,prefs)
+        amounts=re.findall(r'(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(мл|л(?:итр\w*)?|миллилитр\w*)\b',line.lower())
+        if len(amounts)==1 and not re.search(r'половин|четверт|треть|\bиз\b|1/2|½',line.lower()):
+            number,unit=amounts[0]
+            ml=round(float(number.replace(',','.'))*(1000 if unit.startswith('л') else 1))
+        if not single and not ml and re.fullmatch(r'\s*\d+(?:[.,]\d+)?\s*(?:мл|л)\s*',text.split('\n')[-1]) and '\n' in text:
+            ml,est=volume(text.split('\n')[-1],prefs)
+        portions=re.search(r'\b(\d+|два|две|три|четыре|пять)\s+(?:бокал|стакан|круж|чаш|бутыл|бан|рюмк)\w*.{0,35}?\bпо\s+(\d+(?:[.,]\d+)?)\s*(мл|л)\b',line.lower())
+        if portions:
+            count={'два':2,'две':2,'три':3,'четыре':4,'пять':5}.get(portions[1],portions[1])
+            ml=round(int(count)*float(portions[2].replace(',','.'))*(1000 if portions[3]=='л' else 1))
+        e['value']=ml
+        e['estimated']=bool(ml and est)
+    return e
+
 def simple_water(text,prefs,stamp):
     """Match only a single water fact without a time, negation or other action."""
     line=text.lower().replace('ё','е').strip().rstrip('.!')
+    if drink_kind(line) in ('Алкоголь','Напиток'):return None
     if len(line)>180 or re.search(r'[?:\n]|\b(?:не|нет|или|буду|хочу|через|вчера|завтра|назад|утром|вечером)\b',line):
         return None
     if not re.search(r'\b(?:вод[ауые]|глот(?:ок|ка|ков))\b',line):return None
