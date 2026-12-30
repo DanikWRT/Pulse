@@ -1,10 +1,10 @@
-"""Single private Telegram chat for a single-owner Pulse installation."""
+"""Shared Telegram transport with private, invite-only diaries."""
 import json, os, re, secrets, threading, time, urllib.request
 from datetime import datetime, timedelta
 from contextlib import closing
 import ritm as r
 import treatment as t
-import journal,tg_diary
+import journal,tg_diary,members
 
 path=r.data/'telegram.json'
 lock=threading.RLock()
@@ -34,8 +34,12 @@ def call(cfg,method,**payload):
 
 def init():
     with closing(r.db()) as c,c:
-        tg_diary.init(c)
-        c.execute('''create table if not exists tg_sent(
+        members.init(c)
+        init_diary(c)
+
+def init_diary(c):
+    tg_diary.init(c)
+    c.execute('''create table if not exists tg_sent(
         code text primary key,slot text unique,stamp text,msg integer,session text)''')
 
 def settings(a):
@@ -55,7 +59,13 @@ def settings(a):
             t.require(not current,'Сначала отключите прежнего бота.')
             current=cfg
             health=''
+        invitation=None
+        if op in ('invite','revoke-invites'):
+            t.require(current.get('chat'),'Сначала подключите свой личный чат к Pulse.')
+            if op=='invite':invitation=members.invite(current)
+            else:members.revoke(current)
         if op=='disconnect':
+            if current:members.revoke(current)
             path.unlink(missing_ok=True)
             with closing(r.db()) as c,c:
                 c.execute('delete from tg_sent')
@@ -78,6 +88,7 @@ def settings(a):
         if op=='approve':
             pending=current.get('pending')
             t.require(pending and pending['id']==a.get('id') and current['expires']>time.time(),'Ссылка устарела. Создайте новую.')
+            t.require(not members.find(current,pending['id']),'У этого чата уже есть дневник.')
             current.update(chat=pending['id'],since=time.time(),pending=None,link='')
             store(current)
             wake.set()
@@ -85,7 +96,7 @@ def settings(a):
             t.require(current.get('chat'))
             call(current,'sendMessage',chat_id=current['chat'],text='Pulse · проверка связи. Уведомления подключены.')
         active=current.get('expires',0)>time.time()
-        return dict(zone=current.get("zone","UTC"),bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
+        return dict(invitation=invitation,members=members.count(current),zone=current.get("zone","UTC"),bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
                     pending=current.get('pending') if active else None,
                     link=current.get('link') if active else None)
 
@@ -125,12 +136,12 @@ def action(cfg,q):
         return 'Нет доступа'
     code,_,op=q.get('data','').partition(':')
     if code=='undo':
-        with closing(r.db()) as c,c:result=tg_diary.undo(c,cfg['session'],op)
-        revision=secrets.token_hex(8)
+        with closing(members.database(cfg)) as c,c:result=tg_diary.undo(c,cfg['session'],op)
+        if not cfg.get('member'):revision=secrets.token_hex(8)
         try:call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=result,reply_markup=dict(inline_keyboard=[]))
         except Failed:pass
         return result
-    with closing(r.db()) as c,c:
+    with closing(members.database(cfg)) as c,c:
         c.execute('begin immediate')
         rows=t.rows(c,'select * from tg_sent where code=? and msg=? and session=?',(code,msg.get('message_id'),cfg['session']))
         if not rows:return 'Уведомление устарело'
@@ -157,28 +168,50 @@ def action(cfg,q):
             t.change_slot(c,dict(op='move',id=s['id'],time=clock))
             result='Перенесено на '+clock
         else:return 'Неизвестное действие'
-    revision=secrets.token_hex(8)
+    if not cfg.get('member'):revision=secrets.token_hex(8)
     return result
 
 def handle(cfg,update):
-    msg=update.get('message',{})
+    q=update.get('callback_query')
+    msg=q.get('message',{}) if q else update.get('message',{})
     chat=msg.get('chat',{})
-    if (cfg.get('link') and cfg['expires']>time.time() and chat.get('type')=='private'
-        and chat.get('id')==msg.get('from',{}).get('id') and msg.get('text')=='/start '+cfg['link']):
-        cfg.update(link='',pending=dict(id=chat['id'],name=msg['from'].get('first_name','')[:64]))
-        store(cfg)
-        call(cfg,'sendMessage',chat_id=chat['id'],text='Вернитесь в Pulse и подтвердите подключение этого чата.')
-    elif msg:tg_diary.enqueue(cfg,msg)
-    if 'callback_query' in update:
-        q=update['callback_query']
-        try:answer=action(cfg,q)
+    uid=chat.get('id')
+    if not uid or chat.get('type')!='private' or uid!=(q or msg).get('from',{}).get('id'):return
+    profile=members.find(cfg,uid)
+    if q:
+        try:
+            if q.get('data','').startswith('join:'):
+                _,code,idx=q['data'].split(':')
+                t.require(idx.isdigit() and int(idx)<len(members.ZONES))
+                profile=members.register(cfg,uid,code,members.ZONES[int(idx)])
+                answer='Дневник создан'
+                call(cfg,'sendMessage',chat_id=uid,text='Ваш дневник готов · '+profile['zone']+'\n'+tg_diary.HELP)
+            elif profile:answer=action(profile,q)
+            else:answer='Нет доступа'
         except t.Invalid as ex:answer=str(ex)
-        except Exception:answer='Проверьте план в Pulse.'
+        except Exception:answer='Проверьте состояние в Pulse.'
         call(cfg,'answerCallbackQuery',callback_query_id=q['id'],text=answer)
+        return
+    text=msg.get('text','').strip()
+    if (cfg.get('link') and cfg['expires']>time.time() and text=='/start '+cfg['link']):
+        if profile:
+            call(cfg,'sendMessage',chat_id=uid,text='К этому чату уже привязан дневник. Переключение отключено.')
+            return
+        cfg.update(link='',pending=dict(id=uid,name=msg['from'].get('first_name','')[:64]))
+        store(cfg)
+        call(cfg,'sendMessage',chat_id=uid,text='Вернитесь в Pulse и подтвердите подключение этого чата.')
+    elif profile:
+        if text.split(' ',1)[0]=='/zone':
+            call(cfg,'sendMessage',chat_id=uid,text=members.set_zone(profile,text))
+        else:tg_diary.enqueue(profile,msg)
+    elif text=='/start' or text.startswith('/start '):
+        members.welcome(call,cfg,uid,text.partition(' ')[2])
+
+
 
 def sync(cfg):
     if not cfg.get('chat'):return
-    with closing(r.db()) as c:
+    with closing(members.database(cfg)) as c:
         for row in t.rows(c,'select * from tg_sent where session=?',(cfg['session'],)):
             s=get_slot(c,row['slot'])
             status=state(s,row['stamp'])
@@ -213,7 +246,10 @@ def worker():
             with lock:
                 latest=load()
                 if latest.get('session')!=cfg['session']:continue
-                sync(latest)
+                for profile in members.profiles(latest):
+                    try:sync(profile)
+                    except Failed:
+                        if not profile.get('member'):raise
             updates=call(cfg,'getUpdates',offset=cfg.get('offset',0),timeout=4,allowed_updates=['message','callback_query'])
             with lock:
                 current=load()

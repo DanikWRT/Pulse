@@ -42,8 +42,15 @@ def fetch(sha):
 def snapshot():
     backup.mkdir(mode=0o700,parents=True,exist_ok=True)
     backup.chmod(0o700)
-    file=backup/('journal-'+str(time.time_ns())+'.db')
-    src=sqlite3.connect('file:/var/lib/ritm/journal.db?mode=ro',uri=True)
+    data=Path('/var/lib/ritm')
+    for db in [data/'journal.db',*data.glob('member-*.db')]:
+        if db.is_symlink() or not re.fullmatch(r'(journal|member-[a-f0-9]{32})\.db',db.name):
+            raise RuntimeError('Unexpected database path')
+        copy_database(db)
+
+def copy_database(db):
+    file=backup/(db.stem+'-'+str(time.time_ns())+'.db')
+    src=sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)
     dst=sqlite3.connect(file)
     file.chmod(0o600)
     try:

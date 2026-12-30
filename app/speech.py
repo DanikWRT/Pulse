@@ -15,6 +15,23 @@ def find_quantity(text,form):
     if ('капсул' in t and form!='капсула') or ('таблет' in t and form!='таблетка'):return None
     if float(vals[0]) not in (.25,.5,1,1.5,2,3):return None
     return vals[0]
+def match_name(m,original):
+    """Match explicit names first, then conservative inflections and ASR word breaks."""
+    for phrase in (m['name'],m.get('alias')):
+        if not phrase:continue
+        name=norm(phrase)
+        exact=re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)',original)
+        if exact:return exact
+        base=re.sub(r'\s*[,(-]?\s*\d+(?:[.,]\d+)?\s*(?:мг|mg)\s*\)?$','',name).strip()
+        if not re.fullmatch('[а-я]{6,}',base):continue
+        ending=r'(?:а|у|ом|е)?' if base[-1] in 'бвгджзклмнпрстфхцчшщ' else ''
+        parts=[re.escape(base)]
+        for i in range(3,len(base)-2):
+            parts.append(re.escape(base[:i])+r'[\s-]+'+re.escape(base[i:]))
+        match=re.search(r'(?<!\w)(?:'+'|'.join(parts)+')'+ending+r'(?!\w)',original)
+        if match:return match
+    return None
+
 def route(c,a,tz):
     text=clean(a['text'],4000)
     stamp=a['now'];datetime.strptime(stamp,'%Y-%m-%dT%H:%M')
@@ -22,16 +39,17 @@ def route(c,a,tz):
     if re.search(r'\b(?:отмен[аи]|отменить|не записывай)\b',norm(text.split('\n')[-1])):return dict(cancel=True)
     matches=[]
     for m in meds(c):
-        for phrase in [m['name'],m['alias']]:
-            if phrase and re.search(r'(?<!\w)'+re.escape(norm(phrase))+r'(?!\w)',original):
-                matches.append((m,norm(phrase)));break
+        match=match_name(m,original)
+        if match:matches.append((m,match))
     if len(matches)>1:return dict(manual='Распознано несколько препаратов. Отметьте каждый отдельно в плане.')
     if matches:
-        m,name=matches[0]
+        m,match=matches[0]
         if m['form'] in SPECIAL:return dict(manual='Проверьте форму и количество в плане лечения. Автоматическая отметка отключена для этой формы.')
         if re.search(r'\b(?:не|нет|забыл\w*|планирую|завтра|вчера|выпью|пропус\w*|перен\w*|нужно|надо|утром|вечером|потом|через|или|после|назад)\b|\d:\d|\?',original):
             return dict(manual='Не отмечаю приём автоматически. Выберите дату и действие в плане.')
-        tail=original.replace(name,' ').strip(' ,.—-')
+        tail=(original[:match.start()]+' '+original[match.end():]).strip(' ,.—-')
+        if re.search(r'\d\s*(?:мг|mg|мкг|миллиграм)',tail):
+            return dict(manual='Проверьте дозировку и количество в карточке препарата.')
         if re.search(r'[/]|(?:\d+\s*(?:и|или|до)\s*\d+)',tail.replace('1/2','').replace('1/4','')):
             return dict(manual='Проверьте количество в плане.')
         if re.search(r'\b(?:вод\w*|съел\w*|болит|также|ещ[её]|и)\b',tail):return dict(manual='Запишите лекарство отдельно от остальных событий.')
@@ -64,7 +82,7 @@ def route(c,a,tz):
             return dict(manual='За последние 15 минут уже есть похожая отметка. Проверьте ленту.')
         return dict(dose=dict(med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
     if re.search(r'\b(?:укол\w*|внутривенн\w*|внутримышечн\w*|мазь|крем|таблет\w*|капсул\w*|лекарств\w*|препарат\w*|мг|пилюл\w*)\b',original):
-        return dict(manual='Нет однозначного совпадения со справочником. Добавьте препарат или укажите его короткое название.')
+        return dict(manual='Не нашёл препарат в этой фразе. Проверьте распознанное название или выберите препарат в справочнике.')
     result=r.parse(text,a.get('pic',''),stamp,a.get('prefs',{}),interactive=True)
     if isinstance(result,dict):return result
     if any(e['kind']=='Лекарство' for e in result):return dict(manual='Выберите препарат в справочнике. Дозировка по названию не определяется.')

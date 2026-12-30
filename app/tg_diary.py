@@ -3,6 +3,7 @@ import base64, json, re, secrets, subprocess, threading, time, urllib.request
 from contextlib import closing
 from datetime import datetime
 import journal
+import members
 import ritm as r
 import speech
 import diary_questions as questions
@@ -15,6 +16,7 @@ HELP=('Отправьте текст, голосовое до 3 минут ил�
       'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
       '/today — сводка за день\n/water — вода\n/food — еда\n/meds — лекарства\n'
       '/ask вопрос — спросить о дневнике\n'
+      '/zone — изменить часовой пояс\n'
       '/cancel — сбросить уточнение\n/new — начать новую запись\n/help — подсказка. '
       'Для отмены записи нажмите кнопку под ответом.')
 
@@ -36,7 +38,7 @@ def enqueue(cfg,msg):
     if msg.get('date',0)<int(cfg['since']) or not msg.get('message_id'):return
     data={k:msg[k] for k in ('date','text','caption','voice','photo','document') if k in msg}
     if not any(k in data for k in ('text','voice','photo','document')):return
-    with closing(r.db()) as c,c:
+    with closing(members.database(cfg)) as c,c:
         c.execute('insert or ignore into tg_inbox(session,mid,payload) values(?,?,?)',
                   (cfg['session'],msg['message_id'],json.dumps(data)))
     wake.set()
@@ -162,7 +164,7 @@ def undo(c,session,source):
 
 def process(bot,cfg):
     session=cfg['session']
-    with closing(r.db()) as c:
+    with closing(members.database(cfg)) as c:
         row=c.execute('select mid,payload,answer,source from tg_inbox where session=? and done=0 order by mid limit 1',(session,)).fetchone()
         if not row:return False
         mid,payload,reply,source=row
@@ -171,7 +173,7 @@ def process(bot,cfg):
             except t.Invalid as err:prepared=dict(reply=str(err))
             except Exception:prepared=dict(reply='Не удалось разобрать сообщение. Ничего не записано. Попробуйте ещё раз.')
             with bot.lock:
-                if bot.load().get('session')!=session:return False
+                if not members.active(bot.load(),cfg):return False
                 try:
                     with c:
                         c.execute('begin immediate')
@@ -179,10 +181,10 @@ def process(bot,cfg):
                 except Exception:
                     with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
                 reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
-                if source:bot.revision=secrets.token_hex(8)
+                if source and not cfg.get("member"):bot.revision=secrets.token_hex(8)
         extra={}
         if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
-        if bot.load().get('session')!=session:return False
+        if not members.active(bot.load(),cfg):return False
         bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=reply,
                  reply_parameters=dict(message_id=mid,allow_sending_without_reply=True),**extra)
         with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
@@ -191,12 +193,15 @@ def process(bot,cfg):
 def worker():
     import telegram_bot as bot
     while True:
+        work=False
         try:
-            cfg=bot.load()
-            if cfg.get('chat') and process(bot,cfg):continue
-            if cfg.get('chat'):
-                with closing(r.db()) as c,c:
-                    if c.execute('select 1 from tg_question where expires<=?',(time.time(),)).fetchone():
-                        c.execute('delete from tg_question where expires<=?',(time.time(),))
-            wake.wait(60);wake.clear()
-        except Exception:time.sleep(10)
+            wake.clear()
+            for cfg in members.profiles(bot.load()):
+                try:
+                    if process(bot,cfg):work=True
+                    with closing(members.database(cfg)) as c,c:
+                        if c.execute('select 1 from tg_question where expires<=?',(time.time(),)).fetchone():
+                            c.execute('delete from tg_question where expires<=?',(time.time(),))
+                except Exception:continue
+        except Exception:pass
+        if not work:wake.wait(30)

@@ -25,7 +25,10 @@ def daycheck(s):return date.fromisoformat(s).isoformat()
 def now(tz):return datetime.now(tz).strftime('%Y-%m-%dT%H:%M')
 def init():
     with r.db() as c:
-        c.executescript('''
+        schema(c)
+
+def schema(c):
+    c.executescript('''
         create table if not exists routine(id integer primary key check(id=1), body text not null);
         create table if not exists meds(id text primary key,name text,form text,ingredient text,mg text,alias text,active integer default 1);
         create table if not exists courses(id text primary key,med text references meds(id),start text,finish text,tz text,important int,notes text);

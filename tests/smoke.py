@@ -139,6 +139,16 @@ with tempfile.TemporaryDirectory() as temp:
         assert 'duration' not in clean(dict(quote='Демо на 10 дней'),'pack')
         assert not request('telegram',dict(op='status'))['connected']
         request('telegram',dict(op='setup',token='bad'),400)
+        sample=dict(op='med',name='Примерин',alias='',form='таблетка',ingredient='Макет',mg='100')
+        demo=request('treatment',sample)['id']
+        def spoken_test(text):
+            return request('spoken',dict(text=text,source=str(uuid.uuid4()),now='2026-01-02T10:00'))
+        assert 'question' in spoken_test('примерин')
+        for line in ['Принял одну таблетку Примерина','одну таблетку прим ерин','Примерин одна таблетка']:
+            assert spoken_test(line)['dose']['med']==demo
+        assert 'manual' in spoken_test('Не принял одну таблетку Примерина')
+        request('treatment',dict(sample,name='Примерин 200 мг',mg='200'))
+        assert 'manual' in spoken_test('одну таблетку Примерина')
         import telegram_checks
         telegram_checks.check(temp)
         import gc

@@ -13,6 +13,7 @@
 #modal[data-rx] img{cursor:zoom-in}.rxTime input{width:42%;margin:3px 0}.rxTime button{flex:none}
 #modal[data-rx] #error{overflow-wrap:anywhere}#modal[data-rx] .rx input:disabled,#modal[data-rx] select:disabled{background:#e9efeb}
 #viewer{width:min(1000px,96vw)}#viewer img{cursor:zoom-out;max-height:none;object-fit:contain}
+.planTabs{display:grid;grid-template-columns:1fr .75fr 1.1fr;background:#e4efea;border-radius:16px;padding:4px;gap:2px;margin:12px 0}.planTabs button{font-size:clamp(12px,3.3vw,16px);padding:11px 1px;color:#143e37;border-radius:13px}.planTabs button[aria-pressed=true]{color:white;background:#106952}#tgPlan{margin-bottom:8px}
 </style>
 <header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><nav><button id="timeline" class="active" onclick="switchTab(false)">Лента</button><button id="stats" onclick="switchTab(true)">Динамика</button></nav></header>
 <button id="prefs" class="wide" onclick="settings()">Вход и настройки</button><div class="row" id="tools"><button class="main" onclick="plan(entryTime().slice(0,10))">План лечения</button><button onclick="pairing()">Подключить устройство</button></div><button hidden id="remind" class="wide" onclick="plan(local().slice(0,10))"></button><details id="entryOptions"><summary style="cursor:pointer;padding:12px"><strong id="pastLabel">Записываю сейчас</strong> · Изменить дату / CSV</summary>
@@ -392,15 +393,28 @@ async function reminder(){
  $('remind').hidden=!due.length&&!next
  }catch{}
 }
+let planTab=0
+function selectPlanTab(index){
+ planTab=index
+ for(let i=0;i<3;i++){
+  $('planPane'+i).hidden=i!==index
+  $('planButton'+i).setAttribute('aria-pressed',String(i===index))
+ }
+ $('modal').scrollTop=0
+}
 async function plan(day=planDay||local().slice(0,10),marker=null){
  if(marker){
   const fresh=await medAPI('board',{day})
   if(!marker.isConnected||!$('modal').open||planDay!==day)return
   boardData=fresh
  }else{planDay=day;await updatePlan()}
+ if(!marker&&arguments.length)planTab=0
  let b=boardData
- panel('План лечения',`<button class="main wide" style="margin-bottom:14px" onclick="rxResume()">${rxDraft||rxPhotos.length?'Продолжить импорт по фото':'Импорт по фото · Qwen'}</button><div class="row"><button onclick="moveDay(-1)">‹</button><input type="date" value="${day}" onchange="if(this.value)plan(this.value)"><button onclick="moveDay(1)">›</button><button onclick="plan(local().slice(0,10))">Сегодня</button></div>
- <button id="tgPlan" class="wide" onclick="telegram()">Telegram · дневник и уведомления</button>
+ panel('План лечения',`<nav class="planTabs" aria-label="Разделы плана лечения">
+ ${['Препараты','Курсы','Справочник'].map((name,i)=>`<button id="planButton${i}" aria-pressed="${planTab===i}" onclick="selectPlanTab(${i})">${name}</button>`).join('')}</nav>
+  <button id="tgPlan" class="wide" onclick="telegram()">Telegram · дневник и уведомления</button>
+<button class="main wide" style="margin-bottom:14px" onclick="rxResume()">${rxDraft||rxPhotos.length?'Продолжить импорт по фото':'Импорт по фото · Qwen'}</button>
+ <div id="planPane0" ${planTab===0?'':'hidden'}><div class="row"><button onclick="moveDay(-1)">‹</button><input type="date" value="${day}" onchange="if(this.value)plan(this.value)"><button onclick="moveDay(1)">›</button><button onclick="plan(local().slice(0,10))">Сегодня</button></div>
  <p><small>Приёмы указаны в поясе курса. Напоминания на странице работают, пока дневник открыт.</small></p>
  ${b.slots.map((s,i)=>{
  let m=medName(s.med),label={taken:'Принято',skip:'Пропущено',later:'По плану',missed:'Нет отметки',due:'Время прошло'}[s.status]
@@ -413,9 +427,16 @@ async function plan(day=planDay||local().slice(0,10),marker=null){
  }).join('')||'<p>На эту дату приёмов нет.</p>'}
  <h2>Принято за день</h2><small>${esc(tz())}</small>
  ${Object.entries(b.totals).map(([k,v])=>'<p>'+esc(medName(k).name)+' · '+esc(medName(k).ingredient)+' · <b>'+v+(application(medName(k).form)?' нанес.':' мг')+'</b></p>').join('')||'<p>Нет отметок о приёме</p>'}
- <h2>Справочник</h2><button class="wide main" onclick="newMed()">＋ Добавить препарат</button>
+
+ </div><div id="planPane1" ${planTab===1?'':'hidden'}>
+ <button class="wide main" onclick="selectPlanTab(2)">＋ Создать курс из справочника</button>
+ ${b.plans.length?'':'<p>Курсов пока нет. Добавьте препарат или импортируйте назначение.</p>'}
+ ${b.plans.map(p=>`<section class="rx"><b>${esc(medName(p.med).name)}</b><p>${p.start} — ${p.finish}</p><small>Назначено ${p.counts.total} · принято ${p.counts.taken} · пропущено ${p.counts.skipped} · без отметки ${p.counts.missing}</small><p>Осталось по плану · ${p.counts.total-p.counts.taken-p.counts.skipped-p.counts.missing}</p>${p.start<=p.today?'<button class="wide" onclick="past(\''+p.id+'\')">Заполнить прошлые приёмы</button>':''}${p.finish>=p.today?`<button onclick="stopPlan('${p.id}','${p.today}')">Отменить будущие приёмы</button>`:''}</section>`).join('')}
+ </div><div id="planPane2" ${planTab===2?'':'hidden'}>
+ <small>Для голосового ввода достаточно названия. Короткое имя необязательно.</small>
+ <button class="wide main" onclick="newMed()">＋ Добавить препарат</button>
  ${b.meds.map(m=>`<section class="rx"><b>${esc(m.name)}</b><p>${esc(m.ingredient)} · ${strengthText(m)}</p><small>${rxForms.indexOf(m.form)>=7?'Отметка вручную':'Голосом · '+esc(m.alias||m.name)}</small><div class="wrap"><button onclick="newCourse('${m.id}')">＋ Курс</button><button onclick="takeForm('${m.id}',-1)">Разовый приём</button><button onclick="archiveMed('${m.id}')">В архив</button></div></section>`).join('')}
- <h2>Курсы</h2>${b.plans.map(p=>`<section class="rx"><b>${esc(medName(p.med).name)}</b><p>${p.start} — ${p.finish}</p><small>Назначено ${p.counts.total} · принято ${p.counts.taken} · пропущено ${p.counts.skipped} · без отметки ${p.counts.missing}</small><p>Осталось по плану · ${p.counts.total-p.counts.taken-p.counts.skipped-p.counts.missing}</p>${p.start<=p.today?'<button class="wide" onclick="past(\''+p.id+'\')">Заполнить прошлые приёмы</button>':''}${p.finish>=p.today?`<button onclick="stopPlan('${p.id}','${p.today}')">Отменить будущие приёмы</button>`:''}</section>`).join('')}
+</div>
  `)
  reminder()
 }
@@ -751,18 +772,37 @@ r.start();btn.textContent='■ Стоп';setTimeout(()=>{if(r.state==='recording
 }catch{stream?.getTracks().forEach(t=>t.stop());say('Нет доступа к микрофону')}finally{btn.disabled=false}}
 $('filter').innerHTML=opts(['Все события',...kinds]);$('msg').onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!$('send').disabled)extract()}
 let telegramRevision='',telegramDirty=false
+function invitePanel(a,op){
+ const url=a.invitation?'https://t.me/'+encodeURIComponent(a.bot)+'?start='+encodeURIComponent(a.invitation):''
+ return `<section class="rx"><h2>Пригласить в Pulse</h2>
+ <p>Других участников · ${a.members||0}</p>
+ <small>Одна ссылка для одного человека на 24 часа. Новый участник получит отдельный дневник в Telegram. Доступ к вашему сайту и вашим записям не передаётся.</small>
+ ${url?`<p>Передайте ссылку лично получателю. Она закрепится за первым открывшим её чатом после «Запустить».</p>
+ <input class="wide" id="inviteUrl" readonly value="${esc(url)}" onclick="this.select()">
+ <button class="main wide" onclick="copyInvite(this)">Скопировать приглашение</button>
+ <a href="https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent('Приглашаю в Pulse. Нажмите «Запустить» и выберите часовой пояс.')}" target="_blank" rel="noopener noreferrer">Поделиться через Telegram ↗</a>`:''}
+ <button class="wide" onclick="telegram('invite')">${url?'Создать ещё одну ссылку':'Создать приглашение'}</button>
+ <button class="wide" onclick="if(confirm('Отозвать все неиспользованные ссылки?'))telegram('revoke-invites')">Отозвать неиспользованные ссылки</button>
+ ${op==='revoke-invites'?'<p>Ссылки отозваны. Активные дневники сохранены.</p>':''}</section>`
+}
+async function copyInvite(btn){
+ const field=$('inviteUrl')
+ try{await navigator.clipboard.writeText(field.value);btn.textContent='Ссылка скопирована'}
+ catch{field.select();btn.textContent='Скопируйте выделенную ссылку'}
+}
+
 async function telegram(op='status',extra={}){
  if(['approve','preferences'].includes(op))Object.assign(extra,{zone:tz(),prefs:drinkPrefs()})
  let a
  try{a=await api('telegram',{op,...extra})}
  catch(e){if($('error'))$('error').textContent=e.message;else say(e.message);return}
  const privacy='<p><small>Сообщения, фотографии, голос и ответы проходят через Telegram. Для дневника используются часовой пояс и ёмкости этого устройства при подключении. В личный чат Telegram будут отправляться название, количество, форма препарата, содержание вещества, время и отметка важности. Учитывайте видимость уведомлений на экране блокировки.</small></p>'
- const disconnect='<button class="wide" onclick="if(confirm(\'Отключить Telegram и удалить токен с сервера?\'))telegram(\'disconnect\')">Отключить и удалить токен</button>'
+ const disconnect='<button class="wide" onclick="if(confirm(\'Остановить бота для всех участников и удалить токен с сервера? Дневники сохранятся.\'))telegram(\'disconnect\')">Остановить бота для всех</button>'
  let body=''
  if(!a.bot)body=`<p>1. Откройте <a target="_blank" rel="noopener noreferrer" href="https://t.me/BotFather">@BotFather</a> в Telegram. Отправьте <b>/newbot</b> и создайте отдельного бота для Pulse.</p>
  <p>2. Вставьте полученный токен здесь. Он сохранится только на сервере Pulse вне дневника.</p>
  <form onsubmit="event.preventDefault();connectTelegram(this)"><input class="wide" type="password" name="token" autocomplete="off" placeholder="Токен от BotFather" required><button class="main wide">Подключить бота</button></form>`
- else if(a.connected)body=`<p>✓ @${esc(a.bot)} · чат подключён</p>
+ else if(a.connected)body=`<p>✓ @${esc(a.bot)} · ваш чат подключён</p>${invitePanel(a,op)}
  <section class="rx"><h2>Запись в дневник</h2><p>Отправьте боту текст, голосовое до 3 минут или фото еды с подписью. Бот уточнит непонятное, сохранит запись и предложит отмену. На вопрос можно ответить голосом или текстом в течение 15 минут. /cancel — отменить вопрос, /help — подсказка.</p>
  <p>Задайте вопрос голосом или текстом. Например, «Какие лекарства ещё остались на сегодня?» Быстрые команды · /today, /water, /food, /meds. Для вопросов по истории · /ask и текст вопроса.</p><p>Часовой пояс бота · ${esc(a.zone)}. Чтобы обновить пояс и объёмы воды, примените настройки этого устройства.</p>
  <button class="wide" onclick="telegram('preferences')">Обновить пояс и ёмкости</button>${op==='preferences'?'<small>Обновлено</small>':''}</section><p>В назначенное время бот пришлёт напоминание. «Принял по плану» записывает всю запланированную дозу на момент нажатия. Для другой дозы или времени откройте план в Pulse.</p>
@@ -771,10 +811,10 @@ async function telegram(op='status',extra={}){
  <p>Подтвердите, только если это ваш личный чат.</p>${privacy}
  <button class="main wide" onclick="telegram('approve',{id:${a.pending.id}})">Подключить дневник и уведомления</button>
  <button class="wide" onclick="telegram('link')">Отклонить и создать новую ссылку</button>`
- else body=`<p>@${esc(a.bot)}</p>${a.link?`<p>3. Откройте бота и нажмите «Запустить». Ссылка действует 10 минут. Никому её не пересылайте.</p>
- <a href="https://t.me/${encodeURIComponent(a.bot)}?start=${encodeURIComponent(a.link)}" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram ↗</a>
- <p>Вернитесь сюда после запуска бота.</p><button class="wide main" onclick="telegram()">Проверить подключение</button>`:'<p>Срок ссылки истёк.</p>'}
- <button class="wide" onclick="telegram('link')">Новая ссылка</button>`
+ else body=`<p>@${esc(a.bot)}</p>${a.link?`<p>Для владельца. Откройте бота и нажмите «Запустить». Ссылка действует 10 минут. Никому её не пересылайте.</p>
+ <a href="https://t.me/${encodeURIComponent(a.bot)}?start=${encodeURIComponent(a.link)}" target="_blank" rel="noopener noreferrer">Подключить мой личный чат ↗</a>
+ <p>Вернитесь сюда после запуска бота.</p><button class="wide main" onclick="telegram()">Проверить подключение</button>`:'<p>Сначала подключите свой чат. После подтверждения здесь появится кнопка «Создать приглашение».</p>'}
+ <button class="wide" onclick="telegram('link')">Получить ссылку для моего чата</button>`
  panel('Telegram',body+(a.error?'<p class="rxWarn">'+esc(a.error)+'</p>':'')+(a.pending?'':privacy)+(a.bot?disconnect:'')+'<p><small>Напоминания требуют работающего IceBook и доступа к Telegram. Проверьте доставку тестовым сообщением.</small></p><button class="wide" onclick="plan()">К плану</button>')
 }
 async function connectTelegram(form){

@@ -129,6 +129,56 @@ def check(temp):
             assert '320 мл' in log[-1][1]['text'],log[-1][1]['text']
         print('Read-only diary questions OK')
 
+        import members
+        def private(uid,text,mid=1):
+            return {'message':{'chat':{'type':'private','id':uid},'from':{'id':uid},'message_id':mid,'date':int(now.timestamp()),'text':text}}
+        def start_guest(uid):
+            invite=bot.settings(dict(op='invite'))['invitation']
+            assert len(invite)<64
+            bot.handle(cfg,private(uid,'/start '+invite))
+            join=log[-1][1]['reply_markup']['inline_keyboard'][0][1]['callback_data']
+            assert len(join.encode())<=64
+            def click(user):
+                query={'id':'demo','data':join,'message':private(user,'')['message'],'from':{'id':user}}
+                bot.handle(cfg,dict(callback_query=query))
+            click(uid+100)
+            assert members.find(cfg,uid+100) is None
+            click(uid)
+            assert members.find(cfg,uid)['zone']=='Europe/Moscow'
+            bot.handle(cfg,private(uid+200,'/start '+invite))
+            assert not members.find(cfg,uid+200) and 'reply_markup' not in log[-1][1]
+            return members.find(cfg,uid)
+        bot.handle(cfg,private(95,'/start'))
+        assert members.find(cfg,95) is None
+        expired=bot.settings(dict(op='invite'))['invitation']
+        with patch.object(bot.time,'time',return_value=now.timestamp()+86401):
+            assert not members.claim(cfg,90,expired)
+        unused=bot.settings(dict(op='invite'))['invitation']
+        bot.settings(dict(op='revoke-invites'))
+        assert not members.claim(cfg,88,unused)
+        alice=start_guest(50)
+        bob=start_guest(51)
+        assert len(members.profiles(cfg))==3
+        def guest(profile,text,mid):
+            bot.handle(cfg,private(profile['chat'],text,mid))
+            assert diary.process(bot,profile)
+            assert log[-1][1]['chat_id']==profile['chat']
+            return log[-1][1]
+        recorded=guest(alice,'Выпил 680 мл воды',2)
+        key=recorded['reply_markup']['inline_keyboard'][0][0]['callback_data']
+        guest(bob,'Выпил 155 мл воды',2)
+        assert '680 мл' in guest(alice,'/water',3)['text']
+        assert '155 мл' in guest(bob,'/water',3)['text']
+        assert send(116,text='/water') and '320 мл' in log[-1][1]['text']
+        bot.handle(cfg,{'callback_query':{'id':'other','data':key,'message':private(51,'')['message'],'from':{'id':51}}})
+        assert '680 мл' in guest(alice,'/water',4)['text']
+        assert 'Test bot' not in guest(alice,'/meds',5)['text']
+        bot.handle(cfg,private(50,'/zone Asia/Almaty',6))
+        assert members.find(cfg,50)['zone']=='Asia/Almaty'
+        assert members.find(cfg,51)['zone']=='Europe/Moscow'
+        assert bot.settings(dict(op='status'))['members']==2
+        print('Private invitation and isolation OK')
+
         bot.settings(dict(op='disconnect'))
         assert not bot.path.exists()
     print('Telegram simulation OK')
