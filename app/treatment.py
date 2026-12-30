@@ -75,7 +75,7 @@ def board(c,day,tz):
     for mid,mg,stamp in c.execute("select d.med,d.mg,json_extract(e.body,'$.at') from doses d join events e on e.id=d.event"):
         if journal.convert(stamp,journal.UTC,tz)[:10]==day:totals[mid]=totals.get(mid,Decimal(0))+Decimal(mg)
     return dict(meds=meds(c),plans=plans,slots=entries,totals={k:fmt(v) for k,v in totals.items()})
-def record(c,a,tz):
+def record(c,a,tz,precision="точно"):
     mid=a['med'];m=one(c,'select * from meds where id=? and active=1',(mid,))
     qty=num(a['qty']);mg=num(m['mg'])*qty
     stamp=a['at'];require(stamp and stamp<=now(tz),'Фактическое время не может быть в будущем')
@@ -90,7 +90,7 @@ def record(c,a,tz):
             d=journal.convert(stamp,tz,journal.zone(p['tz']))[:10]
             require(not p['start']<=d<=p['finish'],'На эту дату есть план. Выберите конкретный приём.')
     title=m['name']+' · '+fmt(qty)+' × '+m['mg']+' мг = '+fmt(mg)+' мг · '+m['ingredient']
-    e=r.validate(dict(title=title,kind='Лекарство',value=None,at=stamp,end='',precision='точно',zone=''))
+    e=r.validate(dict(title=title,kind='Лекарство',value=None,at=stamp,end='',precision=precision,zone=''))
     eid=uid();source=str(uuid.UUID(a['source']))
     require(not c.execute('select 1 from sources where id=?',(source,)).fetchone(),'Запись уже сохранена')
     mode='голос + LLM' if a.get('spoken') else 'ручной'
@@ -98,10 +98,55 @@ def record(c,a,tz):
     c.execute('insert into events values(?,?,?,null)',(eid,source,journal.encode(e,tz)))
     c.execute('insert into doses values(?,?,?,?,?)',(eid,mid,slot,fmt(qty),fmt(mg)))
     return dict(title=title,source=source)
+def retrospective(c,a):
+    plan=one(c,'select * from courses where id=?',(a['course'],))
+    z=journal.zone(plan['tz'])
+    first,last=map(daycheck,(a['first'],a['last']))
+    require(first<=last,'Проверьте диапазон дат')
+    slots=rows(c,'''select id,day,at,qty from slots where course=? and day between ? and ?
+        and day||'T'||at<=? and skipped=0 and not exists(select 1 from doses where slot=slots.id)
+        order by day,at''',(plan['id'],first,last,now(z)))
+    if a['op']=='past-preview':return dict(slots=slots)
+    available={s['id']:s for s in slots}
+    require(a['selected'],'Выберите приёмы')
+    for s in a['selected']:
+        require(available.pop(s['id'],None)==s,'План изменился. Обновите список.')
+        record(c,dict(med=plan['med'],slot=s['id'],qty=s['qty'],at=s['day']+'T'+s['at'],
+                      text='Внесено задним числом по расписанию',source=uid()),z,'примерно')
+    return dict(count=len(a['selected']))
+
+def diary_csv(c,a,tz):
+    import csv,io
+    reader=csv.reader(io.StringIO(a['csv'].lstrip('\ufeff')),delimiter=';',strict=True)
+    require(next(reader,[])==['дата','время','тип','описание','значение','область'],'Проверьте заголовок CSV')
+    seen={x[0] for x in c.execute('select body from events')}
+    result=[];duplicates=0
+    for i,row in enumerate(reader,2):
+        if not row:continue
+        require(i<=2001,'До 2000 строк за раз')
+        try:
+            day,t,k,title,v,area=[x.strip() for x in row]
+            stamp=daycheck(day)+'T'+timecheck(t)
+            require(stamp<=now(tz) and k!='Лекарство')
+            e=r.validate(dict(kind=k,title=title,zone=area,at=stamp,end='',precision='точно',value=int(v) if v else None))
+            body=journal.encode(e,tz)
+        except Exception:raise Invalid(f'Строка {i}. Проверьте поля и дату. Препараты вносите через план.')
+        if body in seen:
+            duplicates+=1
+            continue
+        seen.add(body);result.append(e)
+        if a['op']=='csv-save':
+            src=uid()
+            c.execute('insert into sources values(?,?,?,?,?,?,?)',(src,title,'',now(journal.UTC)+'Z',datetime.now(timezone.utc).isoformat(),'ручной',''))
+            c.execute('insert into events values(?,?,?,null)',(uid(),src,body))
+    return dict(items=result,duplicates=duplicates)
+
 def perform(c,a,tz):
     op=a['op']
     if op=='board':return board(c,a['day'],tz)
     c.execute('begin immediate')
+    if op in ('past-preview','past-save'):return retrospective(c,a)
+    if op in ('csv-preview','csv-save'):return diary_csv(c,a,tz)
     if op=='med':return inventory(c,a)
     if op=='course':return course(c,a,tz)
     if op=='take':return record(c,a,tz)

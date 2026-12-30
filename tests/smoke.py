@@ -62,6 +62,27 @@ with tempfile.TemporaryDirectory() as temp:
         assert result==request('rx-save',batch) and result['slots']==14
         assert not request('feed')
         assert not request('discover',{})['results']
+        course=request('treatment',board)['plans'][0]['id']
+        args=dict(op='past-preview',course=course,first=item['start'],last=item['finish'])
+        slots=request('treatment',args)['slots']
+        assert len(slots)==14
+        request('treatment',dict(op='skip',id=slots[1]['id']))
+        request('treatment',dict(args,op='past-save',selected=slots[:2]),400)
+        assert not request('feed')
+        selection=[slots[0],slots[3]]
+        save=dict(args,op='past-save',selected=selection)
+        request('treatment',save)
+        request('treatment',save,400)
+        assert len(request('treatment',args)['slots'])==11
+        assert request('treatment',board)['totals'].popitem()[1]=='100'
+        assert all(x['precision']=='примерно' for x in request('feed'))
+        csv='дата;время;тип;описание;значение;область\n2025-12-15;08:30;Вода;Стакан;250;'
+        assert len(request('treatment',dict(op='csv-preview',csv=csv))['items'])==1
+        request('treatment',dict(op='csv-save',csv=csv+'\n2999-02-01;11:00;Вода;Стакан;200;'),400)
+        assert len(request('feed'))==2
+        request('treatment',dict(op='csv-save',csv=csv))
+        assert request('treatment',dict(op='csv-save',csv=csv))['duplicates']==1
+        assert len(request('feed'))==3
         request('logout',b'',204)
         request('feed',status=401)
         print('HTTP smoke OK')

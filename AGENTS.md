@@ -1,0 +1,1 @@
+Use GitHub main as the source for releases. Commit reviewed changes and use deploy/publish.ps1 or its local wrapper. Never copy application files directly to a running installation. Keep old versions compatible with newer journal entries and schemas. Never publish personal data, private configuration, credentials or backups. See docs/releases.md.

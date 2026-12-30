@@ -15,7 +15,10 @@
 #viewer{width:min(1000px,96vw)}#viewer img{cursor:zoom-out;max-height:none;object-fit:contain}
 </style>
 <header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><nav><button id="timeline" class="active" onclick="switchTab(false)">Лента</button><button id="stats" onclick="switchTab(true)">Динамика</button></nav></header>
-<button id="prefs" class="wide" onclick="settings()">Вход и настройки</button><div class="row" id="tools"><button class="main" onclick="plan(local().slice(0,10))">План лечения</button><button onclick="pairing()">Подключить устройство</button></div><button hidden id="remind" class="wide" onclick="plan(local().slice(0,10))"></button><div class="grid"><aside>
+<button id="prefs" class="wide" onclick="settings()">Вход и настройки</button><div class="row" id="tools"><button class="main" onclick="plan(entryTime().slice(0,10))">План лечения</button><button onclick="pairing()">Подключить устройство</button></div><button hidden id="remind" class="wide" onclick="plan(local().slice(0,10))"></button><details id="entryOptions"><summary style="cursor:pointer;padding:12px"><strong id="pastLabel">Записываю сейчас</strong> · Изменить дату / CSV</summary>
+<label>Дата и время для новых записей<input class="wide" type="datetime-local" id="pastStamp" onchange="changeStamp()"></label>
+<div class="row"><button onclick="changeStamp(true)">Вернуть «сейчас»</button><button onclick="csvForm()">Импорт CSV</button></div>
+<small>Выбранное время действует для текста, голоса и фото до сброса или перезагрузки. Перед сохранением проверьте дату.</small></details><div class="grid"><aside>
 <section class="composer"><div class="row"><small id="status">Подключение…</small><button onclick="example()">Пример</button></div>
 <h1>Как прошёл день?</h1>
 <textarea id="msg" placeholder="Напишите или наговорите, что ели, как спали и что чувствуете…"></textarea>
@@ -106,7 +109,7 @@ function rxAssemble(){
  function build(x,pack=null){
   let b=rxBlank();b.plan=x.kind==='rx'&&!x.complex;b.complex=!!x.complex
   b.refs=[x,...(pack?[pack]:[])];b.warnings=b.refs.map(z=>z.warning).filter(Boolean)
-  b.notes=x.notes;b.start=x.start;b.days=x.days;b.finish=x.finish||rxAdd(x.start,x.days);b.times=x.times.map(t=>({...t}));b.frequency=x.freq
+  b.notes=x.notes;b.start=x.start||($('pastStamp').value?planDay:'');b.days=x.days;b.finish=x.finish||rxAdd(b.start,x.days);b.times=x.times.map(t=>({...t}));b.frequency=x.freq
   if(b.plan&&!b.times.length)b.times.push({time:'',qty:''})
   if(x.days&&x.finish&&x.start&&rxAdd(x.start,x.days)!==x.finish){b.warnings.push('Даты расходятся с длительностью. Сверьте окончание курса.');b.finish=''}
   for(let key of rxFields){
@@ -169,7 +172,7 @@ function rxCard(b,i){
  ${rxInput(i,'mg','Мг на единицу','number','required min="0.00001" step="any"')}</div>
  <label><input type="checkbox" ${b.plan?'checked':''} ${b.complex?'disabled':''} onchange="rxDraft[${i}].plan=this.checked;if(this.checked&&!rxDraft[${i}].times.length)rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})"> Ежедневный курс</label>
  ${b.plan?`
- <div class="fields">${rxInput(i,'start','Первый день','date','required')}${rxInput(i,'finish','Последний день','date','required')}</div>
+ <div class="fields">${rxInput(i,'start','Начало приёма','date','required')}${rxInput(i,'finish','Последний день','date','required')}</div>
  ${rxInput(i,'days','Дней · вычислит последнюю дату','number','min="1" max="730" id="rxDays'+i+'"')}
  <p><small>Время и количество единиц на один приём${b.frequency?' · распознано раз в день: '+b.frequency:''}</small></p>
  ${b.times.map((t,j)=>`<div class="row rxTime"><input aria-label="Часы" type="time" required value="${esc(t.time)}" oninput="rxDraft[${i}].times[${j}].time=this.value"><input aria-label="Количество единиц" placeholder="Единиц" type="number" step="any" min="0.00001" required value="${esc(t.qty)}" oninput="rxDraft[${i}].times[${j}].qty=this.value"><button type="button" aria-label="Убрать время" onclick="rxDraft[${i}].times.splice(${j},1);rxEdit(${i})">×</button></div>`).join('')}
@@ -182,6 +185,8 @@ function rxEdit(i){
  rxShow(2,`<p>Сверьте поля с оригиналами. Нажмите снимок, чтобы увеличить. Снимите галочку у лишних карточек.</p>
  <div class="wrap">${rxPhotos.map((p,k)=>`<img alt="Снимок ${k+1}" onclick="zoom(this)" src="${p.pic}">`).join('')}</div>
  <small>Поддерживаются ежедневные схемы и одно вещество на препарат. Неясные поля заполните только по назначению. Пустое время не создаёт напоминаний.</small>
+ <section class="rx"><label>Общая дата начала приёма<input type="date" id="allStart" class="wide" value="${planDay}"></label>
+ <button class="wide" onclick="applyStart()">Применить к выбранным курсам</button><small>Проверьте пересчитанные даты окончания. Прошлые приёмы можно отметить после сохранения в разделе «Курсы».</small></section>
  <form onsubmit="rxPreview(event)">${rxDraft.map(rxCard).join('')}
  <button type="button" class="wide" onclick="rxDraft.push({...rxBlank(),include:true,times:[{time:'',qty:''}]});rxEdit(rxDraft.length-1)">＋ Пропущенный препарат</button>
  <button class="main wide">Проверить итог</button></form>
@@ -261,7 +266,7 @@ async function spoken(answer=''){
  if(!pendingVoice){
   if(!$('msg').value.trim())return;
   let d=source([],'голос + LLM',$('msg').value.trim(),pic)
-  d.now=local(startVoice||new Date());d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15}
+  d.now=entryTime(startVoice||new Date());d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15}
   pendingVoice=d
  }else if(answer.trim()){pendingVoice.text+='\n'+answer.trim()}
  let d=pendingVoice
@@ -309,7 +314,7 @@ function newCourse(mid){
  let m=medName(mid)
  panel('План · '+m.name,`<form onsubmit="addCourse(event,'${mid}')">
  <small>${esc(m.ingredient)} · ${m.mg} мг / ${esc(m.form)} · ${esc(tz())}</small>
- <div class="fields"><label>С даты<input name="first" type="date" required value="${planDay}"></label><label>По дату включительно<input name="last" type="date" required value="${planDay}"></label></div>
+ <div class="fields"><label>Начало приёма<input name="first" onchange="if(this.value>this.form.elements.last.value)this.form.elements.last.value=this.value"  type="date" required value="${planDay}"></label><label>По дату включительно<input name="last" type="date" required value="${planDay}"></label></div>
  <p>Время и количество единиц на приём, ежедневно</p><div id="times">${timeRow()}</div>
  <button type="button" class="wide" onclick="$('times').insertAdjacentHTML('beforeend',timeRow())">＋ Время приёма</button>
  <label><input type="checkbox" name="important"> Особенно важно не пропустить</label>
@@ -351,7 +356,7 @@ async function plan(day=planDay||local().slice(0,10)){
  ${Object.entries(b.totals).map(([k,v])=>'<p>'+esc(medName(k).name)+' · '+esc(medName(k).ingredient)+' · <b>'+v+' мг</b></p>').join('')||'<p>Нет отметок о приёме</p>'}
  <h2>Справочник</h2><button class="wide main" onclick="newMed()">＋ Добавить препарат</button>
  ${b.meds.map(m=>`<section class="rx"><b>${esc(m.name)}</b><p>${esc(m.ingredient)} · ${m.mg} мг / ${esc(m.form)}</p><small>Голосом · ${esc(m.alias||m.name)}</small><div class="wrap"><button onclick="newCourse('${m.id}')">＋ Курс</button><button onclick="takeForm('${m.id}',-1)">Разовый приём</button><button onclick="archiveMed('${m.id}')">В архив</button></div></section>`).join('')}
- <h2>Курсы</h2>${b.plans.map(p=>`<section class="rx"><b>${esc(medName(p.med).name)}</b><p>${p.start} — ${p.finish}</p><small>Назначено ${p.counts.total} · принято ${p.counts.taken} · пропущено ${p.counts.skipped} · без отметки ${p.counts.missing}</small><p>Осталось по плану · ${p.counts.total-p.counts.taken-p.counts.skipped-p.counts.missing}</p>${p.finish>=p.today?`<button onclick="stopPlan('${p.id}','${p.today}')">Отменить будущие приёмы</button>`:''}</section>`).join('')}
+ <h2>Курсы</h2>${b.plans.map(p=>`<section class="rx"><b>${esc(medName(p.med).name)}</b><p>${p.start} — ${p.finish}</p><small>Назначено ${p.counts.total} · принято ${p.counts.taken} · пропущено ${p.counts.skipped} · без отметки ${p.counts.missing}</small><p>Осталось по плану · ${p.counts.total-p.counts.taken-p.counts.skipped-p.counts.missing}</p>${p.start<=p.today?'<button class="wide" onclick="past(\''+p.id+'\')">Заполнить прошлые приёмы</button>':''}${p.finish>=p.today?`<button onclick="stopPlan('${p.id}','${p.today}')">Отменить будущие приёмы</button>`:''}</section>`).join('')}
  `)
  reminder()
 }
@@ -361,25 +366,98 @@ async function archiveMed(id){if(!confirm('Скрыть препарат из с
 async function stopPlan(id,day){let from=prompt('Отменить оставшиеся приёмы начиная с даты ГГГГ-ММ-ДД',day);if(!from)return;try{await medAPI('stop',{id,from});await plan()}catch(e){alert(e.message)}}
 async function reverseTake(source){if(confirm('Убрать отметку о приёме из дневника?')){await medAPI('undo',{source});await refresh();await plan()}}
 function takeForm(mid,i){
- let s=boardData.slots[i],m=medName(mid),date=local()
- let at=s?planDay+'T'+(planDay===date.slice(0,10)?date.slice(-5):s.at):date
+ let s=boardData.slots[i],m=medName(mid),date=local(new Date(),s?.tz||tz())
+ let at=s?planDay+'T'+(planDay===date.slice(0,10)?date.slice(-5):s.at):planDay+'T'+entryTime().slice(-5)
  panel('Фактический приём',`<p>${esc(m.name)} · ${esc(m.ingredient)}</p>
- <form onsubmit="submitDose(event,'${mid}',${i},'${crypto.randomUUID()}')"><label>Время · ${esc(tz())}<input class="wide" name="stamp" type="datetime-local" value="${at}" required></label>
+ <form onsubmit="submitDose(event,'${mid}',${i},'${crypto.randomUUID()}')"><label>Время · ${esc(s?.tz||tz())}<input class="wide" name="stamp" type="datetime-local" value="${at}" required></label>
  <label>Сколько принято · ${esc(m.form)}<input name="qty" class="wide" type="number" min=".00001" step="any" value="${s?.qty||''}" oninput="$('totalMg').textContent=+(this.value*${m.mg}).toFixed(8)+' мг'" required></label>
  <p>Итого · <b id="totalMg">${s?+(s.qty*m.mg).toFixed(8)+' мг':'—'}</b></p>
  <button class="wide main">Записать в дневник</button></form><button class="wide" onclick="plan()">Назад</button>`)
 }
 async function submitDose(ev,med,i,source){
  ev.preventDefault();let f=ev.target.elements
- try{let a=await medAPI('take',{med,slot:boardData.slots[i]?.id,source,qty:f.qty.value,at:f.stamp.value});saved(a.source,a.title);await refresh();await plan()}catch(e){$('error').textContent=e.message}
+ try{let a=await api('treatment',{op:'take',med,slot:boardData.slots[i]?.id,source,qty:f.qty.value,at:f.stamp.value},boardData.slots[i]?.tz);saved(a.source,a.title);await refresh();await plan()}catch(e){$('error').textContent=e.message}
 }
 
 
 const config=JSON.parse(localStorage.getItem('ritm-config')||'{}')
 const deviceZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
 const tz=()=>config.zone||deviceZone()
-function local(d=new Date()){
- let p=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:tz(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]))
+function entryTime(d=new Date()){return $('pastStamp').value||local(d)}
+function changeStamp(reset=false){
+ if(reset)$('pastStamp').value=''
+ $('pastLabel').textContent=$('pastStamp').value?'Запись за '+entryTime().replace('T',' ')+' · до сброса':'Записываю сейчас'
+ render()
+}
+function applyStart(){
+ const start=$('allStart').value
+ if(!start)return
+ for(let b of rxDraft.filter(b=>b.plan&&b.include)){
+  const days=b.days||(b.finish&&b.start?1+(Date.parse(b.finish)-Date.parse(b.start))/86400000:'')
+  b.start=start;b.finish=rxAdd(start,days);b.checked=false
+ }
+ rxEdit()
+}
+function past(id){
+ const p=boardData.plans.find(x=>x.id===id)
+ panel(medName(p.med).name,`<p>Прошедшие приёмы без отметки · ${esc(p.tz)}</p>
+ <div class="fields"><label>С<input type="date" id="since" value="${p.start}" onchange="pastList('${id}')"></label>
+ <label>По<input type="date" id="until" value="${p.finish<p.today?p.finish:p.today}" onchange="pastList('${id}')"></label></div>
+ <div id="pastList"></div>`)
+ pastList(id)
+}
+async function pastList(course){
+ const box=$('pastList'),args={course,first:$('since').value,last:$('until').value}
+ const marker=crypto.randomUUID();box.dataset.request=marker;box.textContent='Загружаю…'
+ try{
+  const {slots}=await medAPI('past-preview',args)
+  if(box.dataset.request!==marker)return
+  if(!slots.length){box.textContent='Нет доступных приёмов';return}
+  const med=medName(boardData.plans.find(p=>p.id===course).med)
+  box.innerHTML=`<p>Выберите фактически принятые дозы. Время из плана будет отмечено как примерное.</p>
+  <label><input id="everyDose" type="checkbox"> Все по расписанию</label>
+  <div style="max-height:38vh;overflow:auto">${slots.map(s=>`<label style="display:block;padding:7px"><input type="checkbox" class="takenPast"> ${s.day} · ${s.at} · ${s.qty} × ${med.mg} мг</label>`).join('')}</div>
+  <button class="main wide" id="savePast" disabled>Отметить выбранные</button>`
+  const checks=[...box.querySelectorAll('.takenPast')],btn=$('savePast'),all=$('everyDose')
+  let selected=[]
+  box.onchange=e=>{
+   if(e.target===all)checks.forEach(c=>c.checked=all.checked)
+   selected=slots.filter((s,i)=>checks[i].checked)
+   all.checked=selected.length===slots.length;all.indeterminate=!!selected.length&&!all.checked
+   btn.disabled=!selected.length;btn.textContent='Подтверждаю приёмы · '+selected.length
+  }
+  btn.onclick=async()=>{
+   btn.disabled=true
+   try{const a=await medAPI('past-save',{...args,selected});await refresh();await plan();$('error').textContent='Записано приёмов · '+a.count}
+   catch(e){btn.disabled=false;$('error').textContent=e.message}
+  }
+ }catch(e){box.textContent=e.message}
+}
+function csvForm(){
+ panel('Перенос дневника',`<p>CSV в UTF-8 · до 2000 строк · ${esc(tz())}</p>
+ <small>Вода, Еда, Сон, Пробуждение, Самочувствие, Симптом, Активность, Заметка. Для препаратов откройте «Курсы» в плане лечения.</small>
+ <pre style="overflow:auto">дата;время;тип;описание;значение;область
+2025-12-15;08:30;Вода;Стакан;250;
+2025-12-15;12:10;Симптом;Боль;4;Живот</pre>
+ <input class="wide" type="file" accept=".csv,text/csv" onchange="csvRead(this.files[0])"><div id="csvList"></div>`)
+}
+async function csvRead(file){
+ const box=$('csvList');box.replaceChildren()
+ if(!file)return
+ try{
+  const csv=await file.text(),{items,duplicates}=await medAPI('csv-preview',{csv})
+  box.innerHTML=`<p>Новых · ${items.length} · точных повторов · ${duplicates}</p><div style="max-height:35vh;overflow:auto">${items.map(e=>'<p>'+esc(when(e)+' · '+e.kind)+' · '+desc(e)+'</p>').join('')}</div><button id="csvOk" class="main wide">Сохранить новые записи</button>`
+  $('csvOk').disabled=!items.length
+  $('csvOk').onclick=async ev=>{
+   ev.target.disabled=true
+   try{let a=await medAPI('csv-save',{csv});await refresh();panel('Дневник перенесён','Добавлено записей · '+a.items.length)}
+   catch(e){box.textContent=e.message}
+  }
+ }catch(e){box.textContent=e.message}
+}
+
+function local(d=new Date(),zone=tz()){
+ let p=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]))
  return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute
 }
 let startVoice=null
@@ -420,17 +498,17 @@ async function insights(){
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),kinds='Вода Еда Сон Пробуждение Самочувствие Симптом Лекарство Активность Заметка'.split(' '),dateLabel=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),opts=(list,v)=>list.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
 let rows=[],pic='',voice=false,draft,editing,analytics=false,timer,rec,stream,back=false,clearInput=false
 function say(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
-async function api(path,body){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':tz()},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':tz()}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
+async function api(path,body,zone=tz()){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':zone},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':zone}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
 async function statusCheck(){try{let a=await api('status');$('status').textContent=a.online?'● '+a.model:'○ Модель недоступна'}catch{$('status').textContent='○ Нет связи с моделью'}}
 function example(){startVoice=null;if($('msg').value&&!confirm('Заменить текст примером?'))return;$('msg').value='Вчера лёг около 23:40, сегодня встал в 7:20 разбитым. В 9 выпил 250 мл воды и съел омлет с сыром. Через полчаса заболел живот слева на 4 из 10.';voice=false}
 function show(html){$('modal').removeAttribute('data-rx');$('modal').innerHTML=html+'<p id="error" style="color:#b43e23"></p>';if(!$('modal').open)$('modal').showModal()}
 const closeBtn='<button onclick="$(\'modal\').close()">×</button>'
-function blank(kind='Заметка',title='',value=null,zone=''){return {kind,title,value,zone,at:local(),end:'',precision:'точно'}}
-function source(events,mode='ручной',text='',image=''){return {source:crypto.randomUUID(),now:local(),mode,text:text||events[0]?.title||'Ручной ввод',pic:image,events}}
+function blank(kind='Заметка',title='',value=null,zone=''){return {kind,title,value,zone,at:entryTime(),end:'',precision:'точно'}}
+function source(events,mode='ручной',text='',image=''){return {source:crypto.randomUUID(),now:entryTime(),mode,text:text||events[0]?.title||'Ручной ввод',pic:image,events}}
 function manual(){if(busyVoice)return;if(pendingVoice)clearVoice();let s=$('msg').value;openDraft(source([blank('Заметка',s.slice(0,500))],'ручной',s,pic),true,true)}
 async function extract(){if(voice&&config.instant!==false&&!pic)return spoken();
 let text=$('msg').value.trim();if(!text&&!pic)return $('msg').focus()
-let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text;d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15};if(voice&&startVoice)d.now=local(startVoice)
+let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text;d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15};if(voice&&startVoice)d.now=entryTime(startVoice)
 $('send').disabled=true;$('hint').textContent='Разбираю события…'
 try{let a=await api('parse',d);d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
 catch(e){$('hint').textContent=e.message}finally{$('send').disabled=false;statusCheck()}}
@@ -455,7 +533,7 @@ function setTime(i,f,input){let e=draft.events[i];e[f]=input.value;if(f==='at'){
 async function commit(b){b.disabled=true;try{await api(editing?'edit':'save',editing?{id:editing,event:draft.events[0]}:draft);$('modal').close();if(clearInput&&$('msg').value.trim()===draft.text.trim()||clearInput&&draft.text==='Ручной ввод'){$('msg').value='';voice=false;if(pic===draft.pic)removePhoto()}$('search').value='';$('filter').selectedIndex=0;switchTab(false);await refresh();say('Сохранено')}catch(e){$('error').textContent=e.message+' · Укажите описание, проверьте время и диапазон оценки.'}finally{b.disabled=false}}
 async function erase(){if(confirm('Удалить событие?')){await api('delete',{id:editing});$('modal').close();await refresh()}}
 async function quick(n){try{await api('save',source([blank('Вода','Вода',n)]));await refresh();say('Добавлено '+n+' мл')}catch(e){say(e.message)}}
-function sleepForm(){let e=blank('Сон','Ночной сон');e.end=local().slice(0,10)+'T07:30';let d=new Date(local().slice(0,10)+'T12:00Z');d.setUTCDate(d.getUTCDate()-1);e.at=d.toISOString().slice(0,10)+'T23:30';e.precision='примерно';openDraft(source([e]),true)}
+function sleepForm(){let e=blank('Сон','Ночной сон');e.end=entryTime().slice(0,10)+'T07:30';let d=new Date(entryTime().slice(0,10)+'T12:00Z');d.setUTCDate(d.getUTCDate()-1);e.at=d.toISOString().slice(0,10)+'T23:30';e.precision='примерно';openDraft(source([e]),true)}
 function mood(){show('<div class="row"><h2>Как вы себя чувствуете?</h2>'+closeBtn+'</div>'+['Пробуждение','Самочувствие'].map(k=>'<p>'+k+'</p><div class="row">'+['Плохо','Так себе','Обычно','Хорошо','Отлично'].map((m,i)=>`<button style="flex:1" onclick="openDraft(source([blank('${k}','${m}',${i+1})]))">${i+1}</button>`).join('')+'</div><small>1 — плохо, 5 — отлично</small><br><br>').join(''))}
 const zones=[]
 function bodyMap(rows){
@@ -477,10 +555,10 @@ function switchTab(v){closePatterns();analytics=v;$('timeline').classList.toggle
 function editRow(i){let {id,text,pic,created,mode,model,tracked,source:s,...e}=rows[i];if(tracked){panel('Приём препарата','<p>'+desc(e)+'</p><button class="wide" onclick="plan(&quot;'+dayOf(e)+'&quot;)">Открыть план</button><button class="wide" onclick="reverseTake(&quot;'+s+'&quot;)">Отменить отметку</button>');return}openDraft(source([e],mode,text,pic),true,false,id)}
 const dayOf=e=>(e.at||e.created).slice(0,10)
 function render(){if(!$('patterns').hidden)analyse();
-let query=$('search').value.toLowerCase(),f=$('filter').value,today=local().slice(0,10)
-let days=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-6+i);return local(d).slice(0,10)})
-let list=rows.filter(e=>(!$('filter').selectedIndex||e.kind===f)&&[e.zone,e.title,analytics?'':e.text].join(' ').toLowerCase().includes(query)&&(!analytics||days.includes(dayOf(e))))
-let drinks=rows.filter(e=>dayOf(e)===today&&e.kind==='Вода');$('water').textContent=(drinks.some(e=>e.estimated)?'≈ ':'')+drinks.reduce((n,e)=>n+(e.value||0),0)+' мл сегодня'+(drinks.some(e=>e.value==null)?' + без объёма':'')
+let query=$('search').value.toLowerCase(),f=$('filter').value,today=entryTime().slice(0,10)
+let days=Array.from({length:7},(_,i)=>{let d=new Date(today+'T12:00Z');d.setUTCDate(d.getUTCDate()-6+i);return d.toISOString().slice(0,10)})
+let list=rows.filter(e=>(analytics||!$("pastStamp").value||dayOf(e)===today||e.end?.slice(0,10)===today)&&(!$('filter').selectedIndex||e.kind===f)&&[e.zone,e.title,analytics?'':e.text].join(' ').toLowerCase().includes(query)&&(!analytics||days.includes(dayOf(e))))
+let drinks=rows.filter(e=>dayOf(e)===today&&e.kind==='Вода');$('water').textContent=(drinks.some(e=>e.estimated)?'≈ ':'')+drinks.reduce((n,e)=>n+(e.value||0),0)+' мл '+(today===local().slice(0,10)?'сегодня':today)+(drinks.some(e=>e.value==null)?' + без объёма':'')
 $('chart').innerHTML=''
 if(analytics){
 let area=[...new Set(rows.filter(e=>e.kind==='Симптом'&&e.zone).map(e=>e.zone))]
@@ -567,6 +645,6 @@ async function scan(){
 }
 function selectWindow(f,w,l){$('factor').value=f;$('interval').value=w;$('gap').value=l;analyse();$('patterns').scrollIntoView()}
 function dailyOpen(){
- show('<div class="row"><h2>Питание за день</h2>'+closeBtn+'</div><input class="wide" type="date" id="mealday" value="'+local().slice(0,10)+'"><p>Было жареное?</p>'+['Нет','Да','Не помню'].map((m,i)=>`<button onclick="daily($('mealday').value,${i===2?'null':i})">${m}</button>`).join(' '))
+ show('<div class="row"><h2>Питание за день</h2>'+closeBtn+'</div><input class="wide" type="date" id="mealday" value="'+entryTime().slice(0,10)+'"><p>Было жареное?</p>'+['Нет','Да','Не помню'].map((m,i)=>`<button onclick="daily($('mealday').value,${i===2?'null':i})">${m}</button>`).join(' '))
 }
 </script></html>

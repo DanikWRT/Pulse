@@ -1,0 +1,86 @@
+#!/usr/bin/python3
+"""Root-owned controller. Application code and tests run unprivileged."""
+import fcntl, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+from pathlib import Path
+
+root=Path('/opt/pulse')
+releases=root/'releases'
+backup=Path('/var/backups/ritm')
+repo='https://github.com/DanikWRT/Pulse.git'
+os.umask(0o022)
+
+def link(name,target):
+    tmp=root/('.'+name)
+    tmp.unlink(missing_ok=True)
+    tmp.symlink_to(target)
+    os.replace(tmp,root/name)
+
+def fetch(sha):
+    if not re.fullmatch('[a-f0-9]{40}',sha):raise SystemExit('Full SHA required')
+    dest=releases/sha
+    with tempfile.TemporaryDirectory() as d:
+        shutil.chown(d,'nobody','nogroup')
+        def run(*cmd):
+            return subprocess.check_output(cmd,user='nobody',group='nogroup',extra_groups=[],
+                cwd=d,env={'HOME':d,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','GIT_TERMINAL_PROMPT':'0'},timeout=120)
+        run('git','clone','-q','--depth=1','--branch=main',repo,'.')
+        if run('git','rev-parse','HEAD').decode().strip()!=sha:raise SystemExit('GitHub main changed')
+        if dest.exists():return dest
+        with tempfile.TemporaryDirectory(dir=releases) as stage:
+            app=Path(stage)/'app'
+            app.mkdir()
+            for f in (Path(d)/'app').iterdir():
+                if f.is_symlink() or not f.is_file() or f.suffix not in ('.py','.html','.sql'):
+                    raise SystemExit('Unexpected app file')
+                shutil.copyfile(f,app/f.name)
+            for test in ('smoke','history'):
+                run('python3','-B','tests/'+test+'.py')
+            os.chmod(stage,0o755)
+            os.rename(stage,dest)
+    return dest
+
+def snapshot():
+    backup.mkdir(mode=0o700,parents=True,exist_ok=True)
+    backup.chmod(0o700)
+    file=backup/('journal-'+str(time.time_ns())+'.db')
+    src=sqlite3.connect('file:/var/lib/ritm/journal.db?mode=ro',uri=True)
+    dst=sqlite3.connect(file)
+    file.chmod(0o600)
+    try:
+        src.backup(dst)
+        if dst.execute('pragma quick_check').fetchall()!=[('ok',)]:raise RuntimeError('Bad backup')
+    finally:
+        dst.close()
+        src.close()
+
+def restart():
+    cfg=dict(line.split('=',1) for line in Path('/etc/ritm/release.env').read_text().splitlines() if line.startswith('RITM_'))
+    host=cfg['RITM_HOST']
+    target=cfg['RITM_BIND']+':'+cfg['RITM_WEB_PORT']
+    subprocess.run(['systemctl','restart','ritm'],check=True)
+    for _ in range(20):
+        time.sleep(.4)
+        if subprocess.run(['curl','-fs','--noproxy','*','--max-time','2','--cacert','/etc/ritm/root.pem',
+            '--connect-to',host+':'+target,'https://'+host+'/auth-info'],stdout=subprocess.DEVNULL).returncode==0:return
+    raise RuntimeError('Health check failed')
+
+lock=(root/'.lock').open('a')
+fcntl.flock(lock,fcntl.LOCK_EX)
+old=(root/'current').resolve(strict=True)
+args=sys.argv[1:]
+if args==['rollback']:new=(root/'previous').resolve(strict=True)
+elif len(args)==2 and args[0]=='deploy':new=fetch(args[1])
+elif args==['status']:new=old
+else:raise SystemExit('status | deploy SHA | rollback')
+if new!=old:
+    snapshot()
+    try:
+        link('current',new)
+        restart()
+        link('previous',old)
+    except BaseException:
+        link('current',old)
+        restart()
+        raise
+print('current',new.name,'previous',(root/'previous').resolve().name)
+subprocess.run(['systemctl','is-active','ritm'],check=True)
