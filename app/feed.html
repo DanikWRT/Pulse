@@ -333,7 +333,7 @@ async function spoken(answer=''){
    await api('save',d)
    summary=d.events.map(e=>e.title+(e.kind==='Вода'&&e.value?' · '+e.value+' мл':'')).join(' · ')
   }
-  clearVoice();$('msg').value='';removePhoto();saved(d.source,summary)
+  clearVoice();$('msg').value='';removePhoto();saved(d.source,summary+(a.notice?' · '+a.notice:''))
   refresh().catch(()=>say('Обновите ленту'))
  }catch(e){askSpoken(e.message+' Проверьте ленту перед повтором.',true)}
  finally{busyVoice=false;$('mic').disabled=false}

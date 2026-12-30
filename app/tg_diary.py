@@ -206,6 +206,7 @@ def save(c,session,mid,prepared):
                 lines.append(e['at'].replace('T',' ')+(' → '+e['end'].replace('T',' ') if e['end'] else '')+
                              ' · '+e['kind']+' · '+e['title']+amount)
         answer='✅ Записано · '+str(len(lines))+' · '+data['zone']+'\n'+'\n'.join(lines)
+        if result.get('notice'):answer+='\n'+result['notice']
     c.execute('update tg_inbox set source=?,answer=?,payload=null where session=? and mid=?',(source,answer[:3500],session,mid))
 
 def undo(c,session,source):

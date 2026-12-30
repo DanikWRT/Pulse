@@ -270,6 +270,34 @@ def check(temp,guest_browser):
             diary.undo(c,bob['session'],source)
             assert not c.execute('select 1 from doses where med=?',(salt,)).fetchone()
             assert not c.execute('select 1 from events where source=?',(source,)).fetchone()
+        both='Принял одну таблетку магния хелат, запил полной кружкой воды.'
+        assert '50 мг' in guest(bob,'Принял одну таблетку магния',56)['text']
+        now=now.replace(minute=40)
+        partial=guest(bob,both,57)['text']
+        assert 'Записано · 1' in partial and '200 мл' in partial and 'Пропущено: Магний' in partial,partial
+        assert 'Повторно не записано' in guest(bob,both,58)['text']
+        def undo_mid(mid):
+            with closing(members.database(bob)) as c,c:
+                source=c.execute('select source from tg_inbox where mid=?',(mid,)).fetchone()[0]
+                diary.undo(c,bob['session'],source)
+                return c.execute('select count(*) from doses where med=?',(salt,)).fetchone()[0]
+        with patch.object(r,'parse',return_value=[dict(kind='Еда',title='Яблоко',at='2026-01-01T15:40',end='',precision='точно',value=None,zone='')]) as parsed:
+            apple=guest(bob,'Принял одну таблетку магния и съел яблоко',65)['text']
+            assert 'Яблоко' in apple and 'Пропущено: Магний' in apple,apple
+            assert 'магния' not in parsed.call_args.args[0]
+        assert undo_mid(57)==1
+        assert undo_mid(56)==0
+        guest(bob,'Выпил 200 мл воды',59)
+        reverse=guest(bob,both,60)['text']
+        assert 'Записано · 1' in reverse and '50 мг' in reverse and 'Пропущено: Вода' in reverse,reverse
+        assert undo_mid(60)==0
+        for mid in (61,62):assert 'Записано' in guest(bob,'Глоток воды',mid)['text']
+        def event(kind,title,value=None):
+            return dict(kind=kind,title=title,value=value,at='2026-01-01T15:40',precision='точно',end='',zone='')
+        with patch.object(r,'parse',return_value=[event('Вода','Выпил воды',200),event('Еда','Суп')]):
+            partial=guest(bob,'Съел суп и выпил воды',63)['text']
+            assert 'Записано · 1' in partial and 'Суп' in partial and 'Пропущено: Вода' in partial,partial
+            assert 'Повторно не записано' in guest(bob,'Съел суп и выпил воды',64)['text']
         print('Telegram medicine dialog OK')
         import trial,portal,threading,http.client
         url='https://demo.trycloudflare.com'

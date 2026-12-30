@@ -168,9 +168,18 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
                 where s.day=? and s.course=? and d.event is null and not s.skipped order by at''',(day,p['id']))
             local=datetime.fromisoformat(journal.convert(stamp,tz,z))
             due.extend(s for s in slots[start:] if timedelta(0)<=local-datetime.fromisoformat(day+'T'+s['at'])<=timedelta(hours=1))
+    prior=c.execute("""select e.source,d.qty,json_extract(e.body,'$.at') from doses d join events e on e.id=d.event
+        where d.med=? and abs(unixepoch(json_extract(e.body,'$.at'))-unixepoch(?))<900
+        order by abs(unixepoch(json_extract(e.body,'$.at'))-unixepoch(?)) limit 1""",
+        (m['id'],*(journal.convert(stamp,tz,journal.UTC)+'Z',)*2)).fetchone()
+    if prior:
+        when=journal.convert(prior[2],journal.UTC,tz)[11:]
+        note=m['name']+' · уже есть отметка в '+when
+        if num(prior[1])!=num(qty):note+=' с другим количеством. Проверьте /meds'
+        if water:
+            water.update(at=stamp,title='Вода при приёме препарата')
+        return dict(events=[water] if water else [],skipped=[note],linked=prior[0])
     if has_plan and not slots:return dict(manual='Все приёмы за эту дату закрыты. Дополнительную дозу не записываю.')
-    if c.execute("select 1 from doses d join events e on e.id=d.event where d.med=? and abs((julianday(json_extract(e.body,'$.at'))-julianday(?))*1440)<15",(m['id'],journal.convert(stamp,tz,journal.UTC)+'Z')).fetchone():
-        return dict(manual='Уже есть отметка этого препарата в пределах 15 минут от указанного времени. Повторно не записано. /meds — посмотреть отметки.')
     choice=None
     if slots:
         guard=[s['id']+s['at'] for s in slots]
@@ -206,9 +215,73 @@ def selected(c,a,tz):
     original=norm(m['name'])
     answers=[norm(x).strip(' .!,') for x in a['text'].split('\n')[1:]]
     suffix=a.get('explicitUnit','')
-    return medicine(c,a,tz,m,re.match(re.escape(original),original),False,original+suffix,answers)
+    return fresh(c,a,tz,medicine(c,a,tz,m,re.match(re.escape(original),original),False,original+suffix,answers))
+
+def fresh(c,a,tz,result):
+    """Match each old event at most once. Keep independent single drinks repeatable."""
+    events=result.get('events',[])
+    dose=result.get('dose')
+    skipped=result.get('skipped',[])
+    if dose and dose.get('waterMl'):
+        events=[dict(kind='Вода',value=dose['waterMl'],at=dose['at'])]
+    elif len(events)<2 and not skipped:return result
+    used=set()
+    keep=[]
+    for event in events:
+        at=journal.convert(event['at'],tz,journal.UTC)+'Z'
+        old=c.execute("""select e.id,e.body,e.source,s.text from events e join sources s on s.id=e.source
+            where json_extract(e.body,'$.kind')=? and abs(unixepoch(json_extract(e.body,'$.at'))-unixepoch(?))<900""",
+            (event['kind'],at))
+        for ident,body,source,text in old:
+            if ident in used:continue
+            prior=journal.decode(body,tz)
+            if prior['at']!=event['at'] and source!=result.get('linked') and norm(text)!=norm(a['text']):continue
+            if event['kind']=='Вода':
+                if prior['value']!=event['value']:continue
+                label='Вода · '+str(event['value'])+' мл'
+            else:
+                fields=('title','value','end','zone','foods','symptom','state')
+                if any(prior.get(k)!=event.get(k) for k in fields):continue
+                label=event['title'][:80]
+            used.add(ident)
+            skipped.append(label+' · уже есть отметка в '+prior['at'][11:])
+            break
+        else:keep.append(event)
+    result.pop('linked',None)
+    if not skipped:return result
+    if dose:
+        if events and not keep:dose['waterMl']=None
+    elif keep:result['events']=keep
+    else:return dict(manual='Повторно не записано. '+'; '.join(skipped))
+    result['notice']='Пропущено: '+'; '.join(skipped)
+    return result
 
 def route(c,a,tz):
+    text=clean(a['text'],4000)
+    # Isolate a confirmed duplicate from another clearly stated action.
+    if '\n' not in text and not a.get('pic') and not re.search(r'\b(?:не|нет|или|отмена|отменить)\b|\?',norm(text)):
+        parts=re.split(r'(?:[.,;!]\s*|\s+и\s+)(?:и\s+)?(?=(?:я\s+)?(?:принял[аи]?|съел[аи]?|выпил[аи]?|поел[аи]?|проснул[а-я]*|заболел[а-я]*)\b)',text,flags=re.I)
+        if 1<len(parts)<=10:
+            remaining=[]
+            skipped=[]
+            inventory=meds(c)
+            for part in parts:
+                if any(match_name(m,norm(part)) for m in inventory):
+                    check=parse_input(c,dict(a,text=part),tz)
+                    if check.get('skipped') and not check.get('events'):
+                        skipped.extend(check['skipped'])
+                        continue
+                remaining.append(part)
+            if skipped:
+                if not remaining:return dict(manual='Повторно не записано. '+'; '.join(skipped))
+                result=parse_input(c,dict(a,text=', '.join(remaining)),tz)
+                if result.get('dose') or result.get('events'):
+                    result.setdefault('skipped',[]).extend(skipped)
+                    if result.get('dose'):result['dose']['text']=text
+                    return fresh(c,a,tz,result)
+    return fresh(c,a,tz,parse_input(c,a,tz))
+
+def parse_input(c,a,tz):
     text=clean(a['text'],4000)
     stamp=a['now'];datetime.strptime(stamp,'%Y-%m-%dT%H:%M')
     original=norm(text.split('\n')[0]);answers=text.split('\n')[1:]
