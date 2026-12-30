@@ -24,7 +24,7 @@
 <textarea id="msg" placeholder="Напишите или наговорите, что ели, как спали и что чувствуете…"></textarea>
 <div id="question" hidden><strong id="askText" role="status"></strong><p>Ответьте кнопкой «Голос» или текстом.</p><input id="reply" class="wide" placeholder="Ответ" onkeydown="if(event.key==='Enter'&&this.value.trim())spoken(this.value)"><button id="respond" onclick="if($('reply').value.trim())spoken($('reply').value)">Ответить</button><button hidden id="medGo" onclick="clearVoice();plan(local().slice(0,10))">Открыть план</button><button onclick="clearVoice()">Изменить текст</button><button onclick="cancelSpoken()">Отмена</button></div><div id="thumb"></div><div class="row"><button id="mic" style="background:#b8e898;color:#173c36;font-size:16px" onclick="record()">◉ Голос</button><label class="file">＋ Фото<input hidden type="file" accept="image/*" onchange="photo(this)"></label><button onclick="manual()">Вручную</button></div>
 <button class="main" id="send" onclick="extract()">Разобрать с Qwen →</button><small style="display:block;margin-top:8px">Для голоса доступно автосохранение с отменой. Текст и фото можно проверить перед записью.</small><small id="hint" role="status"></small></section>
-<section><div class="row"><h2>Быстро добавить</h2><small id="water"></small></div><div class="wrap"><button class="blue" onclick="quick(150)">+150 мл</button><button class="blue" onclick="quick(250)">+250 мл</button><button class="blue" onclick="quick(500)">+500 мл</button></div><div class="wrap"><button class="purple" onclick="sleepForm()">☾ Сон</button><button class="peach" onclick="mapOpen(false)">Карта тела</button><button onclick="mood()">Самочувствие</button><button onclick="dailyOpen()">Жареное за день</button></div></section>
+<section><div class="row"><h2>Быстро добавить</h2><small id="water"></small></div><div class="wrap" id="drinkKeys"></div><div class="wrap"><button class="purple" onclick="sleepForm()">☾ Сон</button><button class="peach" onclick="mapOpen(false)">Карта тела</button><button onclick="mood()">Самочувствие</button><button onclick="dailyOpen()">Жареное за день</button></div></section>
 <small>Текст, фото и голос обрабатывают настроенные на сервере сервисы.</small> <button class="plain" onclick="logout()">Выйти</button></aside>
 <main><button class="wide main" onclick="insights()">✦ Найти закономерности за всё время</button><button class="wide" id="openHistory" onclick="patterns()">История до события · 7 / 14 дней</button><section id="patterns" hidden>
 <div class="row"><h2>Что было до события?</h2><button class="plain" onclick="closePatterns()">Закрыть ×</button></div>
@@ -42,7 +42,7 @@
 <div hidden id="undoBox"><div class="row"><div id="undoText"></div><button onclick="undoSaved()">Отменить</button><button onclick="$('undoBox').hidden=true">×</button></div></div><dialog id="modal"></dialog><dialog id="viewer" onclick="this.close()"></dialog><div id="notice"></div>
 <script>
 let rxPhotos=[],rxDraft=null,rxBusy=false,rxSaving=false,rxBatch='',rxZone=''
-const rxForms=['таблетка','капсула','пилюля','пакетик','мл','капля','единица']
+const rxForms=['таблетка','капсула','пилюля','пакетик','мл','капля','единица','Внутривенно · мл','Внутримышечно · мл','Мазь · г','Крем · г','Мазь · нанесение','Крем · нанесение']
 const rxNorm=s=>String(s||'').trim().toLowerCase().replaceAll('ё','е').replace(/\s+/g,' ')
 const rxFields=['name','form','mg','ingredient','alias']
 const rxAdd=(d,n)=>{if(!d||!Number.isInteger(+n)||+n<1||+n>730)return '';let x=new Date(d+'T12:00Z');x.setUTCDate(x.getUTCDate()+Number(n)-1);return x.toISOString().slice(0,10)}
@@ -120,6 +120,7 @@ function rxAssemble(){
   }
   if(x.kind==='rx'&&!pack&&packs.length)b.warnings.push('Упаковка не сопоставлена однозначно. Проверьте название и состав.')
   if(!b.plan&&x.kind==='pack')b.warnings.push('Отдельная упаковка. Добавится только в справочник, если вы её выберете.')
+  if(rxForms.indexOf(b.form)>=7){b.mg=application(b.form)?'0':'';b.times.forEach(t=>t.qty=application(b.form)?'1':'');b.warnings.push('Проверьте форму, путь введения и единицы вручную.')}
   b.include=x.kind==='rx'||!parts.some(z=>z.kind==='rx')
   let matches=boardData.meds.filter(m=>rxNorm(m.name)===rxNorm(b.name))
   if(matches.length){
@@ -145,6 +146,7 @@ function rxInput(i,key,label,type='text',extra=''){
 }
 function rxSet(i,k,v){
  let b=rxDraft[i];b[k]=v;b.checked=false
+ if(k==='form'){b.mg=application(v)?'0':'';b.times.forEach(t=>t.qty=application(v)?'1':'');rxEdit(i);return}
  if((k==='start'||k==='days')&&b.days){
   b.finish=rxAdd(b.start,b.days)
   $('rxCard'+i).querySelectorAll('input[type=date]')[1].value=b.finish
@@ -164,12 +166,12 @@ function rxCard(b,i){
  ${b.refs.map(rxRef).join('')}
  ${b.warnings.map(x=>'<p class="rxWarn">'+esc(x)+'</p>').join('')}
  ${b.include?`
- <label>Справочник<select class="wide" onchange="rxExisting(${i},this.value)"><option value="">Создать препарат</option>${boardData.meds.map(m=>`<option value="${m.id}" ${m.id===b.existing?'selected':''}>${esc(m.name)} · ${m.mg} мг · ${esc(m.form)}</option>`).join('')}</select></label>
+ <label>Справочник<select class="wide" onchange="rxExisting(${i},this.value)"><option value="">Создать препарат</option>${boardData.meds.map(m=>`<option value="${m.id}" ${m.id===b.existing?'selected':''}>${esc(m.name)} · ${strengthText(m)}</option>`).join('')}</select></label>
  ${rxInput(i,'name','Название','text','required maxlength="90"')}
  ${rxInput(i,'alias','Короткое имя для голоса','text','maxlength="90"')}
  ${rxInput(i,'ingredient','Действующее вещество','text','required maxlength="90"')}
  <div class="fields"><label>Одна единица<select class="wide" required onchange="rxSet(${i},'form',this.value)" ${b.existing?'disabled':''}><option value="">Выберите</option>${opts(rxForms,b.form)}</select></label>
- ${rxInput(i,'mg','Мг на единицу','number','required min="0.00001" step="any"')}</div>
+ ${application(b.form)?'Без расчёта мг':rxInput(i,'mg',strengthLabel(b.form),'number','required min="0.00001" step="any"')}</div>
  <label><input type="checkbox" ${b.plan?'checked':''} ${b.complex?'disabled':''} onchange="rxDraft[${i}].plan=this.checked;if(this.checked&&!rxDraft[${i}].times.length)rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})"> Ежедневный курс</label>
  ${b.plan?`
  <div class="fields">${rxInput(i,'start','Начало приёма','date','required')}${rxInput(i,'finish','Последний день','date','required')}</div>
@@ -213,9 +215,9 @@ function rxPreview(ev){
  let summary=included.map((b,i)=>{
   let days=Math.round((Date.parse(b.finish)-Date.parse(b.start))/86400000)+1
   return `<section class="rx"><h2>${esc(b.name)}</h2>${b.refs.map(rxRef).join('')}${b.warnings.map(s=>'<p class="rxWarn">'+esc(s)+'</p>').join('')}
-  <p>${esc(b.ingredient)} · ${esc(b.mg)} мг / ${esc(b.form)}</p>
+  <p>${esc(b.ingredient)} · ${strengthText(b)}</p>
   ${b.plan?`<strong>${esc(b.start)} — ${esc(b.finish)}</strong><p>Дней · ${days} · Приёмов · ${days*b.times.length}</p>
-  ${b.times.map(t=>`<p>${esc(t.time)} · ${esc(t.qty)} × ${esc(b.mg)} мг = <b>${+(Number(t.qty)*Number(b.mg)).toFixed(10)} мг</b></p>`).join('')}
+  ${b.times.map(t=>`<p>${esc(t.time)} · ${doseText(b,t.qty)}</p>`).join('')}
   ${b.frequency&&b.frequency!==b.times.length?'<p class="rxWarn">Число приёмов изменено относительно распознанной частоты.</p>':''}
   <p>${esc(b.notes)} ${b.important?'⚑ Важно':''}</p>`:'<p>Только справочник, без расписания</p>'}
   <label><input required type="checkbox" id="rxOK${i}"> Сверено с оригиналом</label></section>`
@@ -266,7 +268,7 @@ async function spoken(answer=''){
  if(!pendingVoice){
   if(!$('msg').value.trim())return;
   let d=source([],'голос + LLM',$('msg').value.trim(),pic)
-  d.now=entryTime(startVoice||new Date());d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15}
+  d.now=entryTime(startVoice||new Date());d.prefs=drinkPrefs()
   pendingVoice=d
  }else if(answer.trim()){pendingVoice.text+='\n'+answer.trim()}
  let d=pendingVoice
@@ -296,14 +298,23 @@ function moveDay(i){
 function timeRow(time='',qty=''){
  return `<div class="row"><input aria-label="Время" required type="time" value="${time}"><input type="number" step="any" min=".00001" required placeholder="Кол-во" aria-label="Количество единиц" value="${qty}"><button type="button" onclick="this.parentNode.remove()">×</button></div>`
 }
+const application=form=>form.endsWith('нанесение')
+const strengthLabel=form=>form.endsWith('· мл')?'Мг вещества на 1 мл':form.endsWith('· г')?'Мг вещества на 1 г':'Мг вещества на единицу'
+const strengthText=m=>application(m.form)?esc(m.form)+' · без расчёта мг':esc(m.mg)+' мг / '+esc(m.form)
+const doseText=(m,n)=>application(m.form)?esc(m.form):esc(n)+' × '+strengthText(m)+' = '+ +(n*m.mg).toFixed(10)+' мг'
+function setUnit(el){
+ const input=el.form.elements.strength
+ input.closest('label').hidden=input.disabled=application(el.value)
+ input.value='';$('strengthLabel').textContent=strengthLabel(el.value)
+}
 function newMed(){
  panel('Добавить препарат',`<form onsubmit="addMed(event)">
  <label>Название с упаковки<input class="wide" name="label" maxlength="90" required placeholder="Название и дозировка"></label>
  <label>Короткое имя для голоса<input class="wide" name="alias" maxlength="90" placeholder="Например, магний хелат"></label>
  <label>Действующее вещество<input class="wide" name="substance" maxlength="90" required></label>
- <label>Единица<select class="wide" name="unit">${opts(['таблетка','капсула','пилюля','пакетик','мл','капля','единица'])}</select></label>
- <label>Мг действующего вещества в одной единице<input class="wide" required name="strength" type="number" step="any" min=".00001"></label>
- <small>Используйте количество указанного вещества из назначения или инструкции. Для нескольких веществ учитывается только введённое. Не указывайте массу всей таблетки вместо действующего вещества.</small>
+ <label>Форма и единица<select class="wide" name="unit" onchange="setUnit(this)">${opts(rxForms)}</select></label>
+ <label><span id="strengthLabel">Мг вещества на единицу</span><input class="wide" required name="strength" type="number" step="any" min=".00001"></label>
+ <small>Для мази и крема без взвешивания выберите «нанесение». Для инъекций укажите мг на 1 мл, а не на ампулу. Используйте количество указанного вещества из назначения или инструкции. Для нескольких веществ учитывается только введённое. Не указывайте массу всей таблетки вместо действующего вещества.</small>
  <button class="wide main">Сохранить в справочник</button></form><button class="wide" onclick="plan()">Назад</button>`)
 }
 async function addMed(ev){
@@ -313,9 +324,9 @@ async function addMed(ev){
 function newCourse(mid){
  let m=medName(mid)
  panel('План · '+m.name,`<form onsubmit="addCourse(event,'${mid}')">
- <small>${esc(m.ingredient)} · ${m.mg} мг / ${esc(m.form)} · ${esc(tz())}</small>
+ <small>${esc(m.ingredient)} · ${strengthText(m)} · ${esc(tz())}</small>
  <div class="fields"><label>Начало приёма<input name="first" onchange="if(this.value>this.form.elements.last.value)this.form.elements.last.value=this.value"  type="date" required value="${planDay}"></label><label>По дату включительно<input name="last" type="date" required value="${planDay}"></label></div>
- <p>Время и количество единиц на приём, ежедневно</p><div id="times">${timeRow()}</div>
+ <p>Время и количество · ${esc(m.form)} · ежедневно</p><div id="times">${timeRow('',application(m.form)?'1':'')}</div>
  <button type="button" class="wide" onclick="$('times').insertAdjacentHTML('beforeend',timeRow())">＋ Время приёма</button>
  <label><input type="checkbox" name="important"> Особенно важно не пропустить</label>
  <textarea name="notes" class="wide" maxlength="300" placeholder="Указания врача, в том числе при пропуске"></textarea>
@@ -346,16 +357,16 @@ async function plan(day=planDay||local().slice(0,10)){
  ${b.slots.map((s,i)=>{
  let m=medName(s.med),label={taken:'Принято',skip:'Пропущено',later:'По плану',missed:'Нет отметки',due:'Время прошло'}[s.status]
  return `<section class="rx ${s.important?'flag':''}"><strong>${s.at} · ${esc(m.name)}</strong><br><small>${s.original!==s.at?'Перенос с '+s.original+' · ':''}${esc(s.tz)} · ${label}</small>
- <p>План · ${s.qty} × ${m.mg} мг${s.important?' · ⚑ Важно':''}</p>
+ <p>План · ${doseText(m,s.qty)}${s.important?' · ⚑ Важно':''}</p>
  ${s.notes?'<p>'+esc(s.notes)+'</p>':''}
  ${s.important&&['missed','skip','due'].includes(s.status)?'<p>Проверьте назначение врача на случай пропуска. Доза не переносится автоматически.</p>':''}
- ${s.event?`<p>Факт · ${s.logged.slice(-5)} · ${s.actual} × ${m.mg} = ${s.mg} мг</p><button onclick="reverseTake('${s.source}')">Отменить отметку</button>`:s.skipped?`<button onclick="slotAction('restore',${i})">Отменить пропуск</button>`:`<div class="wrap">${day<=b.plans.find(p=>p.id===s.course).today?`<button class="main" onclick="takeForm('${s.med}',${i})">Отметить приём</button>`:''}<button onclick="slotAction('skip',${i})">Пропустить</button>${s.status!=='missed'?`<button onclick="moveForm(${i})">Перенести</button>`:''}</div>`}
+ ${s.event?`<p>Факт · ${s.logged.slice(-5)} · ${doseText(m,s.actual)}</p><button onclick="reverseTake('${s.source}')">Отменить отметку</button>`:s.skipped?`<button onclick="slotAction('restore',${i})">Отменить пропуск</button>`:`<div class="wrap">${day<=b.plans.find(p=>p.id===s.course).today?`<button class="main" onclick="takeForm('${s.med}',${i})">Отметить приём</button>`:''}<button onclick="slotAction('skip',${i})">Пропустить</button>${s.status!=='missed'?`<button onclick="moveForm(${i})">Перенести</button>`:''}</div>`}
  </section>`
  }).join('')||'<p>На эту дату приёмов нет.</p>'}
  <h2>Принято за день</h2><small>${esc(tz())}</small>
- ${Object.entries(b.totals).map(([k,v])=>'<p>'+esc(medName(k).name)+' · '+esc(medName(k).ingredient)+' · <b>'+v+' мг</b></p>').join('')||'<p>Нет отметок о приёме</p>'}
+ ${Object.entries(b.totals).map(([k,v])=>'<p>'+esc(medName(k).name)+' · '+esc(medName(k).ingredient)+' · <b>'+v+(application(medName(k).form)?' нанес.':' мг')+'</b></p>').join('')||'<p>Нет отметок о приёме</p>'}
  <h2>Справочник</h2><button class="wide main" onclick="newMed()">＋ Добавить препарат</button>
- ${b.meds.map(m=>`<section class="rx"><b>${esc(m.name)}</b><p>${esc(m.ingredient)} · ${m.mg} мг / ${esc(m.form)}</p><small>Голосом · ${esc(m.alias||m.name)}</small><div class="wrap"><button onclick="newCourse('${m.id}')">＋ Курс</button><button onclick="takeForm('${m.id}',-1)">Разовый приём</button><button onclick="archiveMed('${m.id}')">В архив</button></div></section>`).join('')}
+ ${b.meds.map(m=>`<section class="rx"><b>${esc(m.name)}</b><p>${esc(m.ingredient)} · ${strengthText(m)}</p><small>${rxForms.indexOf(m.form)>=7?'Отметка вручную':'Голосом · '+esc(m.alias||m.name)}</small><div class="wrap"><button onclick="newCourse('${m.id}')">＋ Курс</button><button onclick="takeForm('${m.id}',-1)">Разовый приём</button><button onclick="archiveMed('${m.id}')">В архив</button></div></section>`).join('')}
  <h2>Курсы</h2>${b.plans.map(p=>`<section class="rx"><b>${esc(medName(p.med).name)}</b><p>${p.start} — ${p.finish}</p><small>Назначено ${p.counts.total} · принято ${p.counts.taken} · пропущено ${p.counts.skipped} · без отметки ${p.counts.missing}</small><p>Осталось по плану · ${p.counts.total-p.counts.taken-p.counts.skipped-p.counts.missing}</p>${p.start<=p.today?'<button class="wide" onclick="past(\''+p.id+'\')">Заполнить прошлые приёмы</button>':''}${p.finish>=p.today?`<button onclick="stopPlan('${p.id}','${p.today}')">Отменить будущие приёмы</button>`:''}</section>`).join('')}
  `)
  reminder()
@@ -370,8 +381,8 @@ function takeForm(mid,i){
  let at=s?planDay+'T'+(planDay===date.slice(0,10)?date.slice(-5):s.at):planDay+'T'+entryTime().slice(-5)
  panel('Фактический приём',`<p>${esc(m.name)} · ${esc(m.ingredient)}</p>
  <form onsubmit="submitDose(event,'${mid}',${i},'${crypto.randomUUID()}')"><label>Время · ${esc(s?.tz||tz())}<input class="wide" name="stamp" type="datetime-local" value="${at}" required></label>
- <label>Сколько принято · ${esc(m.form)}<input name="qty" class="wide" type="number" min=".00001" step="any" value="${s?.qty||''}" oninput="$('totalMg').textContent=+(this.value*${m.mg}).toFixed(8)+' мг'" required></label>
- <p>Итого · <b id="totalMg">${s?+(s.qty*m.mg).toFixed(8)+' мг':'—'}</b></p>
+ <label>Количество · ${esc(m.form)}<input name="qty" class="wide" type="number" min=".00001" step="any" value="${s?.qty||(application(m.form)?1:'')}" ${application(m.form)?'readonly':''} oninput="$('totalMg').textContent=+(this.value*${m.mg}).toFixed(8)+' мг'" required></label>
+ <p>Итого · <b id="totalMg">${application(m.form)?'Одно нанесение':s?+(s.qty*m.mg).toFixed(8)+' мг':'—'}</b></p>
  <button class="wide main">Записать в дневник</button></form><button class="wide" onclick="plan()">Назад</button>`)
 }
 async function submitDose(ev,med,i,source){
@@ -416,7 +427,7 @@ async function pastList(course){
   const med=medName(boardData.plans.find(p=>p.id===course).med)
   box.innerHTML=`<p>Выберите фактически принятые дозы. Время из плана будет отмечено как примерное.</p>
   <label><input id="everyDose" type="checkbox"> Все по расписанию</label>
-  <div style="max-height:38vh;overflow:auto">${slots.map(s=>`<label style="display:block;padding:7px"><input type="checkbox" class="takenPast"> ${s.day} · ${s.at} · ${s.qty} × ${med.mg} мг</label>`).join('')}</div>
+  <div style="max-height:38vh;overflow:auto">${slots.map(s=>`<label style="display:block;padding:7px"><input type="checkbox" class="takenPast"> ${s.day} · ${s.at} · ${doseText(med,s.qty)}</label>`).join('')}</div>
   <button class="main wide" id="savePast" disabled>Отметить выбранные</button>`
   const checks=[...box.querySelectorAll('.takenPast')],btn=$('savePast'),all=$('everyDose')
   let selected=[]
@@ -508,7 +519,7 @@ function source(events,mode='ручной',text='',image=''){return {source:cryp
 function manual(){if(busyVoice)return;if(pendingVoice)clearVoice();let s=$('msg').value;openDraft(source([blank('Заметка',s.slice(0,500))],'ручной',s,pic),true,true)}
 async function extract(){if(voice&&config.instant!==false&&!pic)return spoken();
 let text=$('msg').value.trim();if(!text&&!pic)return $('msg').focus()
-let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text;d.prefs={glass:config.glass||250,cup:config.cup||200,sip:config.sip||15};if(voice&&startVoice)d.now=entryTime(startVoice)
+let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text;d.prefs=drinkPrefs();if(voice&&startVoice)d.now=entryTime(startVoice)
 $('send').disabled=true;$('hint').textContent='Разбираю события…'
 try{let a=await api('parse',d);d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
 catch(e){$('hint').textContent=e.message}finally{$('send').disabled=false;statusCheck()}}
@@ -532,7 +543,61 @@ function changeKind(i,k){delete draft.events[i].state;delete draft.events[i].foo
 function setTime(i,f,input){let e=draft.events[i];e[f]=input.value;if(f==='at'){e.precision=e.at?'точно':'неизвестно';input.closest('details').querySelector('.precision').value=e.precision}}
 async function commit(b){b.disabled=true;try{await api(editing?'edit':'save',editing?{id:editing,event:draft.events[0]}:draft);$('modal').close();if(clearInput&&$('msg').value.trim()===draft.text.trim()||clearInput&&draft.text==='Ручной ввод'){$('msg').value='';voice=false;if(pic===draft.pic)removePhoto()}$('search').value='';$('filter').selectedIndex=0;switchTab(false);await refresh();say('Сохранено')}catch(e){$('error').textContent=e.message+' · Укажите описание, проверьте время и диапазон оценки.'}finally{b.disabled=false}}
 async function erase(){if(confirm('Удалить событие?')){await api('delete',{id:editing});$('modal').close();await refresh()}}
-async function quick(n){try{await api('save',source([blank('Вода','Вода',n)]));await refresh();say('Добавлено '+n+' мл')}catch(e){say(e.message)}}
+function drinkPrefs(){
+ return {glass:config.glass||250,cup:config.cup||200,sip:config.sip||15,vessels:config.vessels||[]}
+}
+function vessels(){
+ const p=drinkPrefs()
+ return [{name:'Стакан',ml:p.glass},{name:'Чашка',ml:p.cup},{name:'Глоток',ml:p.sip},...p.vessels]
+}
+function drinkShortcuts(){
+ $('drinkKeys').innerHTML=[150,250,500].filter(n=>!vessels().some(v=>v.ml===n)).map(n=>'<button class="blue" onclick="quick('+n+')">+'+n+' мл</button>').join('')+vessels().map((v,i)=>`<button class="blue" onclick="quickVessel(${i})">+ ${esc(v.name)} · ${v.ml} мл</button>`).join('')+'<button onclick="waterForm()">Другой объём · доля · ＋ тара</button>'
+}
+function quickVessel(i){const v=vessels()[i];quick(v.ml,v.name,true)}
+async function quick(n,name='Вода',estimated=false){
+ const e=blank('Вода',name,n);e.estimated=estimated
+ const d=source([e])
+ try{await api('save',d);$('modal').close();saved(d.source,'Вода · '+(estimated?'≈ ':'')+n+' мл');await refresh()}
+ catch(err){if($('modal').open)$('error').textContent=err.message;else say(err.message)}
+}
+function waterForm(i=-1){
+ const all=vessels()
+ panel('Добавить воду',`<label>Ёмкость<select class="wide" id="vessel" onchange="pickWater()"><option value="-1">Указать объём</option>
+ ${all.map((v,k)=>`<option value="${k}" ${k===i?'selected':''}>${esc(v.name)} · ${v.ml} мл</option>`).join('')}
+ </select></label>
+ <div class="row"><input aria-label="Объём" class="wide" id="amount" type="number" step="any" min="0" inputmode="decimal" oninput="$('vessel').value=-1;sumWater()"><select aria-label="Единица" id="scale" onchange="$('vessel').value=-1;sumWater()"><option value="1">мл</option><option value="1000">л</option></select></div>
+ <div class="wrap">${[150,250,500,750,1000,1500,2000].map(n=>`<button onclick="setAmount(${n})">${n<1000?n+' мл':n/1000+' л'}</button>`).join('')}</div>
+ <label>Сколько выпито<input class="wide" id="portions" type="number" step="any" min="0" inputmode="decimal" value="1" oninput="sumWater()"></label>
+ <div class="wrap">${[['¼',.25],['⅓',1/3],['½',.5],['¾',.75],['Полная',1],['× 2',2],['× 3',3]].map(([label,n])=>`<button onclick="$('portions').value=${n};sumWater()">${label}</button>`).join('')}</div>
+ <button id="addWater" class="wide main">Записать</button>
+ <section class="rx"><b>Мои ёмкости</b><p>Введите полный объём выше и дайте ёмкости имя для быстрых кнопок и голоса. Например, «Термос» или «Бутылка спорт».</p>
+ <div class="row"><input class="wide" id="vesselName" maxlength="32" placeholder="Название"><button onclick="storeCup()">Сохранить</button></div>
+ ${all.slice(3).map((v,k)=>`<p>${esc(v.name)} · ${v.ml} мл <button onclick="dropCup(${k})">Убрать</button></p>`).join('')}
+ <small>Хранятся на этом устройстве. Стакан, чашку и глоток можно изменить в настройках.</small></section>`)
+ pickWater()
+}
+function pickWater(){
+ $('amount').value=vessels()[$('vessel').value]?.ml||''
+ $('scale').value=1;sumWater()
+}
+function setAmount(n){$('vessel').value=-1;$('amount').value=n;$('scale').value=1;sumWater()}
+function fullMl(){return Math.round(+$('amount').value*+$('scale').value)}
+function sumWater(){
+ const n=+$('portions').value,ml=Math.round(fullMl()*n),btn=$('addWater'),v=vessels()[$('vessel').value]
+ btn.disabled=!(ml>=1&&ml<=20000)
+ btn.textContent=btn.disabled?'Укажите объём до 20 000 мл':'Записать · '+ml+' мл'
+ btn.onclick=()=>{btn.disabled=true;quick(ml,(v?.name||'Вода')+(n===1?'':' · '+(+n.toFixed(3))+' × '+fullMl()+' мл'),!!v||n%1!==0).finally(()=>btn.disabled=false)}
+}
+function persistCups(items){
+ config.vessels=items;localStorage.setItem('ritm-config',JSON.stringify(config));drinkShortcuts()
+}
+function dropCup(k){persistCups(drinkPrefs().vessels.filter((_,i)=>i!==k));waterForm()}
+function storeCup(){
+ const name=$('vesselName').value.trim(),ml=fullMl(),items=drinkPrefs().vessels
+ if(!name||ml<1||ml>20000||items.length>=20||vessels().some(v=>rxNorm(v.name)===rxNorm(name)))return $('error').textContent='Нужно уникальное имя и объём 1–20 000 мл. До 20 своих ёмкостей.'
+ persistCups([...items,{name,ml}]);waterForm(items.length+3)
+}
+
 function sleepForm(){let e=blank('Сон','Ночной сон');e.end=entryTime().slice(0,10)+'T07:30';let d=new Date(entryTime().slice(0,10)+'T12:00Z');d.setUTCDate(d.getUTCDate()-1);e.at=d.toISOString().slice(0,10)+'T23:30';e.precision='примерно';openDraft(source([e]),true)}
 function mood(){show('<div class="row"><h2>Как вы себя чувствуете?</h2>'+closeBtn+'</div>'+['Пробуждение','Самочувствие'].map(k=>'<p>'+k+'</p><div class="row">'+['Плохо','Так себе','Обычно','Хорошо','Отлично'].map((m,i)=>`<button style="flex:1" onclick="openDraft(source([blank('${k}','${m}',${i+1})]))">${i+1}</button>`).join('')+'</div><small>1 — плохо, 5 — отлично</small><br><br>').join(''))}
 const zones=[]
@@ -554,7 +619,7 @@ function form(i){openDraft(source([blank('Симптом','Боль',null,zones[
 function switchTab(v){closePatterns();analytics=v;$('timeline').classList.toggle('active',!v);$('stats').classList.toggle('active',v);$('heading').textContent=v?'За 7 дней':'Лента событий';if(v&&$('filter').selectedIndex===0)$('filter').value='Симптом';render();if(v)$('heading').scrollIntoView()}
 function editRow(i){let {id,text,pic,created,mode,model,tracked,source:s,...e}=rows[i];if(tracked){panel('Приём препарата','<p>'+desc(e)+'</p><button class="wide" onclick="plan(&quot;'+dayOf(e)+'&quot;)">Открыть план</button><button class="wide" onclick="reverseTake(&quot;'+s+'&quot;)">Отменить отметку</button>');return}openDraft(source([e],mode,text,pic),true,false,id)}
 const dayOf=e=>(e.at||e.created).slice(0,10)
-function render(){if(!$('patterns').hidden)analyse();
+function render(){drinkShortcuts();if(!$('patterns').hidden)analyse();
 let query=$('search').value.toLowerCase(),f=$('filter').value,today=entryTime().slice(0,10)
 let days=Array.from({length:7},(_,i)=>{let d=new Date(today+'T12:00Z');d.setUTCDate(d.getUTCDate()-6+i);return d.toISOString().slice(0,10)})
 let list=rows.filter(e=>(analytics||!$("pastStamp").value||dayOf(e)===today||e.end?.slice(0,10)===today)&&(!$('filter').selectedIndex||e.kind===f)&&[e.zone,e.title,analytics?'':e.text].join(' ').toLowerCase().includes(query)&&(!analytics||days.includes(dayOf(e))))
@@ -566,7 +631,7 @@ let vals=days.map(d=>{let a=list.filter(e=>dayOf(e)===d);if(!a.length)return nul
 let top=f==='Симптом'?10:Math.max(...vals,1)
 $('chart').innerHTML='<section>'+(f==='Симптом'?'<div class="wrap">'+area.map(z=>`<button onclick="$('search').value=this.textContent;render()">${esc(z)}</button>`).join('')+'</div>':'')+'<small>'+(f==='Вода'?'Сумма, мл':f==='Симптом'?'Максимальная боль /10':unit(f)?'Последняя оценка /5':'Количество событий')+' · Без времени — по дате записи</small><div class="bars">'+vals.map((n,i)=>`<div>${n??'–'}<i style="height:${n==null?1:4+85*n/top}px"></i>${days[i].slice(-2)}</div>`).join('')+'</div></section>'}
 let prev='',html=''
-for(let e of list){let d=dayOf(e),i=rows.indexOf(e);if(prev!==d){html+=(prev?'</div>':'')+'<h2 style="margin-top:17px">'+(d===today?'Сегодня · ':'')+dateLabel(d)+'</h2><div class="line">';prev=d}
+for(let e of list){let d=dayOf(e),i=rows.indexOf(e);if(prev!==d){html+=(prev?'</div>':'')+'<h2 style="margin-top:17px">'+(d===local().slice(0,10)?'Сегодня · ':'')+dateLabel(d)+'</h2><div class="line">';prev=d}
 html+=`<article class="event"><div class="row"><span class="tag ${e.kind==='Вода'?'blue':e.kind==='Симптом'?'peach':e.kind==='Сон'?'purple':'active'}">${e.kind}</span><time>${e.at?(e.precision==='примерно'?'≈ ':'')+e.at.slice(-5)+(e.end?' → '+(dayOf(e)!==e.end.slice(0,10)?e.end.slice(5,10)+' ':'')+e.end.slice(-5):''):'Время неизвестно'}</time><button class="plain" onclick="editRow(${i})">Изменить</button></div><p>${desc(e)}</p>${e.pic?'<img loading="lazy" alt="Фото источника" onclick="zoom(this)" src="'+e.pic+'">':''}<button class="plain" onclick="patterns(${i})">Что было до события?</button><details><summary>${esc(e.mode)} · Источник</summary>${esc(e.text)}<br><small>${esc(e.model)} · ${e.created.replace('T',' ')}</small></details></article>`}
 $('feed').innerHTML=html?html+'</div>':`<section class="empty"><svg width="145" height="85" viewBox="0 0 145 85"><circle cx="72" cy="43" r="41" fill="#e1f1e4"/><path d="M5 46H43L56 26L71 65L86 13L99 46H139" fill="none" stroke="#43987c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>${rows.length?'Нет подходящих событий':'Ваша первая запись'}</h2><p>${rows.length?'Измените фильтр или поисковый запрос.':'Попробуйте пример с завтраком, сном и самочувствием. До сохранения можно всё исправить.'}</p>${rows.length?'':'<button onclick="example();$(\'msg\').focus()">Подставить пример</button>'}</section>`}
 async function refresh(){rows=await api('feed');render();reminder()}

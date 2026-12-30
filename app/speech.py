@@ -28,6 +28,7 @@ def route(c,a,tz):
     if len(matches)>1:return dict(manual='Распознано несколько препаратов. Отметьте каждый отдельно в плане.')
     if matches:
         m,name=matches[0]
+        if m['form'] in SPECIAL:return dict(manual='Проверьте форму и количество в плане лечения. Автоматическая отметка отключена для этой формы.')
         if re.search(r'\b(?:не|нет|забыл\w*|планирую|завтра|вчера|выпью|пропус\w*|перен\w*|нужно|надо|утром|вечером|потом|через|или|после|назад)\b|\d:\d|\?',original):
             return dict(manual='Не отмечаю приём автоматически. Выберите дату и действие в плане.')
         tail=original.replace(name,' ').strip(' ,.—-')
@@ -62,12 +63,14 @@ def route(c,a,tz):
         if c.execute("select 1 from doses d join events e on e.id=d.event where d.med=? and abs((julianday(json_extract(e.body,'$.at'))-julianday(?))*1440)<15",(m['id'],journal.convert(stamp,tz,journal.UTC)+'Z')).fetchone():
             return dict(manual='За последние 15 минут уже есть похожая отметка. Проверьте ленту.')
         return dict(dose=dict(med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
-    if re.search(r'\b(?:таблет\w*|капсул\w*|лекарств\w*|препарат\w*|мг|пилюл\w*)\b',original):
+    if re.search(r'\b(?:укол\w*|внутривенн\w*|внутримышечн\w*|мазь|крем|таблет\w*|капсул\w*|лекарств\w*|препарат\w*|мг|пилюл\w*)\b',original):
         return dict(manual='Нет однозначного совпадения со справочником. Добавьте препарат или укажите его короткое название.')
     result=r.parse(text,a.get('pic',''),stamp,a.get('prefs',{}),interactive=True)
     if isinstance(result,dict):return result
     if any(e['kind']=='Лекарство' for e in result):return dict(manual='Выберите препарат в справочнике. Дозировка по названию не определяется.')
     if any(not e['at'] for e in result):return question('Когда это было? Укажите день и время.')
-    if any(e['kind']=='Вода' and e['value'] is None for e in result):return question('Сколько воды вы выпили? Можно назвать объём или ёмкость.')
+    if any(e['kind']=='Вода' and e['value'] is None for e in result):
+        names=[str(v['name'])+' · '+str(v['ml'])+' мл' for v in a.get('prefs',{}).get('vessels',[])[:20]]
+        return question('Сколько воды вы выпили? Назовите выпитый объём в мл или уточните ёмкость. '+' / '.join(names)[:240])
     if any(e['kind']=='Заметка' for e in result) and not answers:return question('Что именно нужно записать? Можно уточнить или сказать «отмена».')
     return dict(events=result)

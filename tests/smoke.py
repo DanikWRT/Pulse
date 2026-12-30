@@ -83,6 +83,25 @@ with tempfile.TemporaryDirectory() as temp:
         request('treatment',dict(op='csv-save',csv=csv))
         assert request('treatment',dict(op='csv-save',csv=csv))['duplicates']==1
         assert len(request('feed'))==3
+        for form in ('Внутривенно · мл','Внутримышечно · мл','Мазь · г','Крем · г','Мазь · нанесение','Крем · нанесение'):
+            topical=form.endswith('нанесение')
+            med=dict(name='Демо '+form,form=form,mg='' if topical else '25',ingredient='Макет',alias='')
+            mid=request('treatment',dict(op='med',**med))['id']
+            dose=dict(op='take',med=mid,at='2026-01-01T10:00',qty='0.5',source=str(uuid.uuid4()))
+            if topical:
+                request('treatment',dose,400)
+                dose['qty']='1'
+            note=request('treatment',dose)['title']
+            assert form in note and ('мг' not in note if topical else '12.5 мг' in note)
+            assert request('treatment',board)['totals'][mid]==('1' if topical else '12.5')
+        sys.path.insert(0,str(root/'app'))
+        from hydration import volume
+        prefs={'vessels':[dict(name='Бутылка спорт',ml=1000),dict(name='Бутылка дом',ml=2000),dict(name='Термос',ml=600)]}
+        for phrase,want in [('полбутылки 2 литра',1000),('полтора литра',1500),('2 бутылки по 0,5 л',1000),
+                ('два глотка',30),('половина стакана 250 мл',125),('1/2 стакана',125),('бутылка',None),
+                ('половина бутылки спорт',500),('четверть термоса',150),('750 мл',750),('выпил 200 мл из бутылки 2 л',200),
+                ('из бутылки 2 л',None),('два стакана',500),('выпил литр воды',1000),('бутылка дом',2000)]:
+            assert volume(phrase,prefs)[0]==want,(phrase,volume(phrase,prefs))
         request('logout',b'',204)
         request('feed',status=401)
         print('HTTP smoke OK')

@@ -44,20 +44,8 @@ def enrich(e,text,now,prefs,single):
             elif re.search('отлично|хорошо|бодрым',note):e['state']='хорошо'
     if e.get('kind')=='Вода':
         line=(text if single else str(e.get('title',''))).lower()
-        m=re.search(r'(\d+(?:[.,]\d+)?)\s*(мл|миллилитр\w*|л(?:итр\w*)?)\b',line)
-        unit=next((k for k,p in [('sip','глот'),('glass','стакан'),('cup','чаш|круж')] if re.search(p,line)),None)
-        factor=0.5 if re.search(r'половин|полстакан|полчаш|полкруж|пол-|1/2',line) else .25 if 'четверть' in line else 1
-        if m and (single or factor!=1) and not re.search(r'из\s+\d+\s*(мл|л).*выпил\s+\d+',line):
-            amount=float(m[1].replace(',','.'))*(1000 if m[2].startswith('л') else 1)
-            if factor!=1 and re.search(r'(из\s+\d+|пол[а-я]*\s+литра)',line):factor=1
-            e['value']=round(amount*factor)
-            e['estimated']=factor!=1 or bool(re.search('примерно|около',line))
-        elif unit and not m:
-            count=re.search(r'(\d+|два|две|три|четыре|пять)\s*(?:глот|стакан|чаш|круж)',line)
-            n=1 if not count else int(count[1]) if count[1].isdigit() else {'два':2,'две':2,'три':3,'четыре':4,'пять':5}[count[1]]
-            v=int(prefs.get(unit,{'sip':15,'glass':250,'cup':200}[unit]))
-            if not 1<=v<=3000:raise ValueError()
-            e['value']=max(1,round(v*factor*n));e['estimated']=True
+        from hydration import volume
+        e['value'],e['estimated']=volume(line,prefs)
     if e.get('kind')=='Еда':
         e['foods']=e.get('foods') or []
         if not isinstance(e['foods'],list):raise ValueError()

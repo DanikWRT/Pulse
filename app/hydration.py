@@ -1,0 +1,71 @@
+"""Resolve consumed water separately from container capacity."""
+import re
+
+def volume(text,prefs):
+    line=text.lower().replace('ё','е').replace('½',' половина ').replace('¼',' четверть ').strip()
+    line=re.sub(r'(?<=\d),(?=\d)','.',line)
+    line=re.sub(r'\bпол[- ]?литра\b','0.5 л',line)
+    line=re.sub(r'\bполтора\s+литра','1.5 л',line)
+    line=re.sub(r'\bдва\s+литра','2 л',line)
+    line=re.sub(r'\b(?:один\s+)?литр\b(?!а)',lambda m:'1 л' if not re.search(r'\d\s*$',line[:m.start()]) else 'л',line)
+    line=re.sub(r'\bпол[- ]?(?=бутыл|стакан|круж|чаш|термос|банк)','половина ',line)
+    line=re.sub(r'(?<![\d/])одн[ау]\s+','1 ',line)
+    line=re.sub(r'\bдвухлитров\w*','2 л',line)
+    line=re.sub(r'\bполуторалитров\w*','1.5 л',line)
+    line=re.sub(r'\bлитров(?:ую|ой|ая|ые|ых)\b','1 л',line)
+    line=re.sub(r'\b(?:три|четыре|пять)\s+литр\w*',lambda m:{'три':'3','четыре':'4','пять':'5'}[m[0].split()[0]]+' л',line)
+    line=re.sub(r'\b(1/2|1/3|1/4|3/4)\b',lambda m:{'1/2':'половина','1/3':'треть','1/4':'четверть','3/4':'три четверти'}[m[0]],line)
+    measures=list(re.finditer(r'(?<![\d./])(\d+(?:\.\d+)?)\s*(мл|миллилитр\w*|л(?:итр\w*)?)\b',line))
+    approx=bool(re.search('примерно|около|где-то',line))
+    def amount(m):return float(m[1])*(1000 if m[2].startswith('л') else 1)
+    if len(measures)>1:
+        if len(measures)==2 and re.search(r'\bиз\b',line[measures[0].end():measures[1].start()]):
+            return round(amount(measures[0])),approx
+        return None,True
+    if '\n' in line and measures and measures[0].start()>line.rfind('\n'):
+        if not re.search('половин|четверт|треть',line):return round(amount(measures[0])),approx
+    if re.search(r'остат|остал|допил|непол|почти|несколько|чуть',line):return None,True
+    factor=1
+    for pattern,value in [(r'три четверти|3/4',.75),(r'половин|1/2',.5),(r'четверт|1/4',.25),(r'треть|1/3',1/3)]:
+        if re.search(pattern,line):factor=value;break
+    words={'два':2,'две':2,'три':3,'четыре':4,'пять':5,'полтора':1.5,'полторы':1.5}
+    vessels=[(r'глот\w*',prefs.get('sip',15)),(r'стакан\w*',prefs.get('glass',250)),(r'(?:чаш|круж)\w*',prefs.get('cup',200))]
+    for item in prefs.get('vessels',[])[:20]:
+        name=item['name'].lower().replace('ё','е').strip()
+        if not name or len(name)>32:continue
+        pattern=re.escape(name)
+        for stem in ('бутылк','кружк','чашк','банк','фляг','термос','стакан'):
+            if name.startswith(stem):
+                first=name.split()[0]
+                pattern=re.escape(stem)+r'[а-я]*'+re.escape(name[len(first):])
+                break
+        vessels.append((pattern,item['ml']))
+    hits=[]
+    for pattern,ml in vessels:
+        match=re.search(r'(?<!\w)(?:([0-9]+(?:\.[0-9]+)?|два|две|три|четыре|пять|полтора|полторы)\s+)?('+pattern+r')(?!\w)',line)
+        if match:
+            n=match[1] or '1'
+            hits.append((len(match[2]),int(ml),words[n] if n in words else float(n)))
+    count=1
+    if hits:
+        best=max(x[0] for x in hits)
+        sizes={(v,n) for k,v,n in hits if k==best}
+        count=max(hits)[2]
+    generic=re.search(r'(?<!\w)(\d+|две|два|три|четыре|пять|полторы|полтора)\s+(?:бутыл|фляг|термос|бан[ок])',line)
+    if generic:count=words.get(generic[1]) or int(generic[1])
+    if measures:
+        m=measures[0]
+        if re.search(r'\bиз\b',line[m.end():]):return round(amount(m)),approx
+        if re.search(r'\bиз\b',line[:m.start()]) and factor==1:return None,True
+        if re.search(r'глот',line):return None,True
+        return round(amount(m)*factor*count),approx or factor!=1
+    if re.search(r'бутыл|фляг|термос|банк',line) and (not hits or best<=8):
+        matches=[int(v['ml']) for v in prefs.get('vessels',[])[:20]
+                 if any(k in line and k in v['name'].lower() for k in ('бутыл','фляг','термос','банк'))]
+        if len(set(matches))>1:return None,True
+        if len(set(matches))==1:return round(matches[0]*count*factor),True
+    if hits and len(sizes)==1:
+        ml,count=sizes.pop()
+        if not 1<=ml<=20000:raise ValueError()
+        return max(1,round(ml*count*factor)),True
+    return None,True

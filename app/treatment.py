@@ -38,12 +38,16 @@ def rows(c,q,args=()):
 def one(c,q,args):
     result=rows(c,q,args);require(result,'Запись не найдена');return result[0]
 def meds(c):return rows(c,'select * from meds where active=1 order by name')
+SPECIAL=('Внутривенно · мл','Внутримышечно · мл','Мазь · г','Крем · г','Мазь · нанесение','Крем · нанесение')
+def strength(m):
+    if m['form'] in SPECIAL[-2:]:return '0'
+    return fmt(num(m['mg']))
 def inventory(c,a):
     name=clean(a['name']);alias=clean(a['alias']) if a.get('alias','').strip() else ''
-    require(a['form'] in ['таблетка','капсула','пилюля','пакетик','мл','капля','единица'])
+    require(a['form'] in ['таблетка','капсула','пилюля','пакетик','мл','капля','единица',*SPECIAL])
     require(all(norm(name)!=norm(m['name']) for m in meds(c)),'Такое название уже есть. Укажите отличающуюся дозировку в названии.')
     mid=uid()
-    c.execute('insert into meds values(?,?,?,?,?,?,1)',(mid,name,a['form'],clean(a['ingredient']),fmt(num(a['mg'])),alias))
+    c.execute('insert into meds values(?,?,?,?,?,?,1)',(mid,name,a['form'],clean(a['ingredient']),strength(a),alias))
     return dict(id=mid)
 def course(c,a,tz):
     mid=a['med'];one(c,'select id from meds where active=1 and id=?',(mid,))
@@ -53,6 +57,8 @@ def course(c,a,tz):
     require(not c.execute('select 1 from courses where med=? and start<=? and finish>=?',(mid,finish,start)).fetchone(),'Эти даты пересекаются с действующим курсом')
     times=a['times'];require(1<=len(times)<=12)
     require(len({timecheck(t['time']) for t in times})==len(times),'Время приёма повторяется')
+    if one(c,'select form from meds where id=?',(mid,))['form'] in SPECIAL[-2:]:
+        require(all(num(t['qty'])==1 for t in times),'Отметьте каждое нанесение отдельно')
     plan=uid()
     c.execute('insert into courses values(?,?,?,?,?,?,?)',(plan,mid,start,finish,tz.key,int(bool(a['important'])),str(a.get('notes',''))[:300]))
     c.executemany('insert into slots values(?,?,?,?,?,?,0)',((uid(),plan,str(date.fromisoformat(start)+timedelta(days=i)),t['time'],t['time'],fmt(num(t['qty']))) for i in range(n) for t in times))
@@ -72,12 +78,14 @@ def board(c,day,tz):
         s['status']='taken' if s['event'] else 'skip' if s['skipped'] else 'missed' if s['day']<current[:10] else 'due' if s['day']+'T'+s['at']<=current else 'later'
         if s['logged']:s['logged']=journal.convert(s['logged'],journal.UTC,z)
     totals={}
-    for mid,mg,stamp in c.execute("select d.med,d.mg,json_extract(e.body,'$.at') from doses d join events e on e.id=d.event"):
+    for mid,mg,stamp in c.execute("select d.med,case when d.mg='0' then d.qty else d.mg end,json_extract(e.body,'$.at') from doses d join events e on e.id=d.event"):
         if journal.convert(stamp,journal.UTC,tz)[:10]==day:totals[mid]=totals.get(mid,Decimal(0))+Decimal(mg)
     return dict(meds=meds(c),plans=plans,slots=entries,totals={k:fmt(v) for k,v in totals.items()})
 def record(c,a,tz,precision="точно"):
     mid=a['med'];m=one(c,'select * from meds where id=? and active=1',(mid,))
-    qty=num(a['qty']);mg=num(m['mg'])*qty
+    qty=num(a['qty']);application=m['form'] in SPECIAL[-2:]
+    if application:require(qty==1,'Одно нанесение за отметку')
+    mg=Decimal(0) if application else num(m['mg'])*qty
     stamp=a['at'];require(stamp and stamp<=now(tz),'Фактическое время не может быть в будущем')
     slot=a.get('slot') or None
     if slot:
@@ -90,6 +98,8 @@ def record(c,a,tz,precision="точно"):
             d=journal.convert(stamp,tz,journal.zone(p['tz']))[:10]
             require(not p['start']<=d<=p['finish'],'На эту дату есть план. Выберите конкретный приём.')
     title=m['name']+' · '+fmt(qty)+' × '+m['mg']+' мг = '+fmt(mg)+' мг · '+m['ingredient']
+    if application:title=m['name']+' · '+m['form']+' · '+m['ingredient']
+    elif m['form'] in SPECIAL:title=m['form']+' · '+title
     e=r.validate(dict(title=title,kind='Лекарство',value=None,at=stamp,end='',precision=precision,zone=''))
     eid=uid();source=str(uuid.UUID(a['source']))
     require(not c.execute('select 1 from sources where id=?',(source,)).fetchone(),'Запись уже сохранена')
@@ -182,7 +192,7 @@ def factors(c,tz):
     # A missing check-in is unknown. A confirmed skip contributes zero.
     for m in rows(c,'select * from meds'):
         days={}
-        sql='''select s.day,s.at,p.tz,s.skipped,d.mg,json_extract(e.body,'$.at') logged
+        sql='''select s.day,s.at,p.tz,s.skipped,case when d.mg='0' then d.qty else d.mg end mg,json_extract(e.body,'$.at') logged
         from slots s join courses p on s.course=p.id
         left join doses d on d.slot=s.id left join events e on e.id=d.event where p.med=?'''
         for x in rows(c,sql,(m['id'],)):
@@ -193,6 +203,6 @@ def factors(c,tz):
                 days.setdefault(actual,[]).append(None)
             else:days.setdefault(actual,[]).append(float(x['mg']) if x['mg'] else 0 if x['skipped'] else None)
         complete={date.fromisoformat(k):sum(v) for k,v in days.items() if None not in v}
-        if complete:result['Приём · '+m['name']+' · '+m['ingredient']+', мг']=complete
+        if complete:result['Приём · '+m['name']+' · '+m['ingredient']+(', нанесений' if m['form'] in SPECIAL[-2:] else ', мг')]=complete
     return result
 init()
