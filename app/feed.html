@@ -286,6 +286,7 @@ const medAPI=(op,args={})=>api('treatment',{op,...args})
 const medName=id=>boardData.meds.find(m=>m.id===id)||{name:'Препарат из архива',form:'единица'}
 const panel=(title,html)=>show('<div class="row"><h2>'+esc(title)+'</h2>'+closeBtn+'</div>'+html)
 async function pairing(){
+ if(location.hostname.endsWith('.trycloudflare.com'))return panel('Вход через Telegram','<p>Отправьте /online боту и введите новый код на другом устройстве.</p>')
  if(guestDiary)return panel('Вход на другом устройстве','<p>Откройте Pulse в сети сервера и отправьте /web в личный чат бота. Введите полученный код на странице входа.</p><button class="wide" onclick="revokeOthers()">Завершить остальные сеансы</button>')
  let a=await api('pair',{})
  panel('Подключить устройство',`<p>На другом устройстве откройте <b>${esc(location.origin)}/</b> в этой сети Wi-Fi. Введите код</p><p style="font-size:35px;font-weight:700;letter-spacing:4px;text-align:center;background:#e6f4ea;padding:14px;border-radius:20px">${a.code.slice(0,4)} ${a.code.slice(4)}</p>

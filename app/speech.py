@@ -176,6 +176,13 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
     return dict(dose=dict(med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
 
 
+def selected(c,a,tz):
+    m=next((m for m in meds(c) if m['id']==a['chosenMed']),None)
+    if not m or m['name']!=a['text'].split('\n')[0]:return dict(manual='Справочник изменился. Повторите запись.')
+    original=norm(m['name'])
+    answers=[norm(x).strip(' .!,') for x in a['text'].split('\n')[1:]]
+    return medicine(c,a,tz,m,re.fullmatch(re.escape(original),original),False,original,answers)
+
 def route(c,a,tz):
     text=clean(a['text'],4000)
     stamp=a['now'];datetime.strptime(stamp,'%Y-%m-%dT%H:%M')

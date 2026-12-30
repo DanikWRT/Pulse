@@ -247,7 +247,36 @@ def check(temp,guest_browser):
         assert 'расписании' in guest(bob,'Принял таблетку Демотрин',45)['text']
         assert '/cancel' in guest(bob,'не понял',46)['text']
         assert 'сброшено' in guest(bob,'/cancel',47)['text']
+        assert 'Демотрин' in guest(bob,'Принял таблетку икс 20 минут назад',48)['text']
+        ask=guest(bob,'1',49)['text']
+        assert 'Сколько' in ask and '15:17' in ask,ask
+        assert 'Повторно не записано' in guest(bob,'1',50)['text']
         print('Telegram medicine dialog OK')
+        import trial,portal,threading,http.client
+        url='https://demo.trycloudflare.com'
+        with patch.object(trial,'origin',return_value=url),portal.ThreadingHTTPServer(('127.0.0.1',0),portal.Trial) as srv:
+            threading.Thread(target=srv.serve_forever,daemon=True).start()
+            def visit(path,body=None,cookie='',status=200):
+                conn=http.client.HTTPConnection(*srv.server_address,timeout=4)
+                conn.request('POST' if body is not None else 'GET',path,body,{'Host':url[8:],'Origin':url,'X-Forwarded-Proto':'https','X-Ritm':'1','Cookie':cookie})
+                res=conn.getresponse()
+                data=res.read()
+                assert res.status==status,(path,res.status,data[:60])
+                return res.getheader('Set-Cookie','').split(';')[0],data
+            try:
+                visit('/feed',status=401)
+                assert b'pulse_demo_bot' in visit('/')[1]
+                for person in (alice,bot.load()):
+                    code=trial.issue(person,url).splitlines()[2]
+                    key=visit('/trial-login',code)[0]
+                    assert key
+                    visit('/trial-login',code,status=401)
+                    visit('/feed',cookie=key)
+                    visit('/telegram','{"op":"disconnect"}',key,400 if person.get('member') else 403)
+                    visit('/logout','',key)
+                    visit('/feed',cookie=key,status=401)
+            finally:srv.shutdown()
+        print('Trial access OK')
         print('Telegram web login and two-way sync OK')
 
         bot.settings(dict(op='disconnect'))

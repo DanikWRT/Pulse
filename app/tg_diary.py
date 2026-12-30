@@ -75,6 +75,9 @@ def picture(bot,cfg,msg):
               'Отправьте изображение как обычное фото Telegram.')
     return 'data:image/jpeg;base64,'+base64.b64encode(raw).decode()
 
+def med_label(i,m):
+    return str(i+1)+' · '+m['name'][:50]+' · '+m['mg']+' мг · '+m['form']
+
 def prepare(bot,cfg,c,msg):
     text=(msg.get('text') or msg.get('caption') or '').strip()
     command=text.split(' ',1)[0].split('@')[0].lower()
@@ -111,7 +114,37 @@ def prepare(bot,cfg,c,msg):
     if data['pic']:
         parsed=r.parse(data['text'],data['pic'],data['now'],data['prefs'],interactive=True)
         result=parsed if isinstance(parsed,dict) else dict(events=parsed)
-    else:result=speech.route(c,data,tz)
+    elif data.get('selectMed'):
+        options=data['selectMed']
+        answer=speech.norm(text).strip(' .!')
+        answer={'один':'1','первый':'1','два':'2','второй':'2','три':'3','третий':'3'}.get(answer,answer)
+        idx=next((i for i,x in enumerate(options) if answer in (speech.norm(x[0]),str(i+1))),None)
+        if idx is None:
+            data['buttons']=[x[0] for x in options]
+            result=dict(question='Выберите номер препарата или отправьте /cancel.',choices=data['buttons'])
+        else:
+            label,ident=options[idx]
+            med=next((m for m in speech.meds(c) if m['id']==ident),None)
+            if not med or label!=med_label(idx,med):return dict(reply='Справочник изменился. Повторите запись.',clear=True)
+            data.pop('selectMed')
+            data['chosenMed']=ident
+            data['text']=med['name']
+            result=speech.selected(c,data,tz)
+    elif data.get('chosenMed'):result=speech.selected(c,data,tz)
+    else:
+        result=speech.route(c,data,tz)
+        if result.get('manual','').startswith(('Не нашёл препарат','Выберите препарат в справочнике')):
+            options=[[med_label(i,m),m['id']] for i,m in enumerate(m for m in speech.meds(c) if m['form'] not in speech.SPECIAL)]
+            if options and len(options)<=30:
+                original=speech.norm(data['text'].split('\n')[0])
+                _,stamp=speech.parse_when(original,data['now'],tz)
+                if not stamp:return dict(reply='Не удалось определить время. Уточните время и препарат одной фразой.',clear=True)
+                data['now']=stamp
+                data['selectMed']=options
+                result=dict(question='Какой препарат вы уже приняли? Выберите кнопку или номер. Затем уточним количество и время. Если приёма не было — /cancel.\n'+'\n'.join(x[0] for x in options)[:2200],choices=[x[0] for x in options])
+    if 'voice' in msg:
+        for key in ('manual','question'):
+            if result.get(key):result[key]='Я услышал «'+text[:350]+'».\n'+result[key]
     if result.get('cancel'):return dict(reply='Отменено.',clear=True)
     if result.get('manual'):return dict(reply=result['manual'],clear=True)
     if result.get('events'):

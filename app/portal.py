@@ -10,6 +10,7 @@ host=accounts.host
 with r.db() as c:c.execute('create table if not exists daily(day text primary key,fried integer check(fried in (0,1)))')
 c.close()
 class Portal(r.Handler):
+    public=False
     def db(self):
         return members.database(self.profile)
     def setup(self):
@@ -18,9 +19,12 @@ class Portal(r.Handler):
         super().setup()
     def run(self,post):
         try:
-            if self.headers.get('Host')!=host or self.headers.get('Origin') not in (None,accounts.origin) or (post and self.headers.get('X-Ritm')!='1'):return self.reply({},403)
+            if not self.public and (self.headers.get('Host')!=host or self.headers.get('Origin') not in (None,accounts.origin) or (post and self.headers.get('X-Ritm')!='1')):return self.reply({},403)
             p=self.path
-            if accounts.route(self,post) is not True:return
+            if self.public:
+                import trial
+                if trial.authorize(self,post) is not True:return
+            elif accounts.route(self,post) is not True:return
             if p=='/' and not post:
                 page=(r.root/'feed.html').read_text('utf-8-sig')
                 return self.reply(page.replace('__DIARY_SCOPE__',self.scope).encode())
@@ -29,6 +33,9 @@ class Portal(r.Handler):
                 n=int(self.headers.get('Content-Length',0));r.check(0<n<16384)
                 try:
                     args=json.loads(self.rfile.read(n))
+                    if self.public and not self.profile:
+                        if args.get('op')=='status':return self.reply(dict(guest=True,connected=True,bot=telegram_bot.load()['bot']))
+                        if args.get('op')!='revision':return self.reply({},403)
                     if self.profile:return self.reply(telegram_bot.member_settings(self.profile,args))
                     return self.reply(telegram_bot.settings(args))
                 except (treatment.Invalid,telegram_bot.Failed) as ex:return self.reply(dict(error=str(ex)),400)
@@ -100,6 +107,17 @@ class Portal(r.Handler):
             del self.headers['Origin']
             super().run(post)
         except Exception:self.reply(dict(error='Проверьте параметры'),400)
+class Trial(Portal):
+    public=True
+    def setup(self):
+        self.request.settimeout(20)
+        r.Handler.setup(self)
+    def end_headers(self):
+        if hasattr(self,'trial_cookie'):
+            self.send_header('Set-Cookie','__Host-pulse-trial='+self.trial_cookie+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age='+('14400' if self.trial_cookie else '0'))
+        self.send_header('X-Content-Type-Options','nosniff')
+        super().end_headers()
+
 if __name__=='__main__':
     if accounts.tls:
         directory=r.Path(os.environ['RITM_TLS_DIR'])
@@ -107,5 +125,8 @@ if __name__=='__main__':
         context.load_cert_chain(directory/'server.crt',directory/'server.key')
     with ThreadingHTTPServer((accounts.bind,accounts.port),Portal) as server:
         print(f'Pulse: {accounts.origin}/  |  Access file: {accounts.keyfile}',flush=True)
+        if os.getenv('PULSE_TRIAL')=='1':
+            edge=ThreadingHTTPServer(('127.0.0.1',18996),Trial)
+            threading.Thread(target=edge.serve_forever,daemon=True).start()
         telegram_bot.start()
         server.serve_forever()

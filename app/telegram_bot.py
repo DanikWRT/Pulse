@@ -240,6 +240,13 @@ def handle(cfg,update):
         store(cfg)
         call(cfg,'sendMessage',chat_id=uid,text='Вернитесь в Pulse и подтвердите подключение этого чата.')
     elif profile:
+        if text in ('/online','/start online','/web'):
+            import trial
+            url=trial.origin()
+            if url or text!='/web':
+                call(cfg,'sendMessage',chat_id=uid,protect_content=True,disable_web_page_preview=True,
+                     text=trial.issue(profile,url) if url else 'Временный доступ сейчас выключен.')
+                return
         if text in ('/web','/start web'):
             if not profile.get('member'):
                 call(cfg,'sendMessage',chat_id=uid,text='Для владельца доступны вход по паролю, QR или коду с другого устройства.')
