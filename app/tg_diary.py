@@ -16,6 +16,7 @@ HELP=('Отправьте текст, голосовое до 3 минут ил�
       'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
       '/today — сводка за день\n/water — вода\n/food — еда\n/meds — лекарства\n'
       '/ask вопрос — спросить о дневнике\n'
+      '/web — вход на сайт для участников\n'
       '/zone — изменить часовой пояс\n'
       '/cancel — сбросить уточнение\n/new — начать новую запись\n/help — подсказка. '
       'Для отмены записи нажмите кнопку под ответом.')
@@ -181,7 +182,7 @@ def process(bot,cfg):
                 except Exception:
                     with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
                 reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
-                if source and not cfg.get("member"):bot.revision=secrets.token_hex(8)
+                if source:bot.changed(cfg)
         extra={}
         if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
         if not members.active(bot.load(),cfg):return False

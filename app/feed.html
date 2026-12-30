@@ -286,6 +286,7 @@ const medAPI=(op,args={})=>api('treatment',{op,...args})
 const medName=id=>boardData.meds.find(m=>m.id===id)||{name:'Препарат из архива',form:'единица'}
 const panel=(title,html)=>show('<div class="row"><h2>'+esc(title)+'</h2>'+closeBtn+'</div>'+html)
 async function pairing(){
+ if(guestDiary)return panel('Вход на другом устройстве','<p>Откройте Pulse в сети сервера и отправьте /web в личный чат бота. Введите полученный код на странице входа.</p><button class="wide" onclick="revokeOthers()">Завершить остальные сеансы</button>')
  let a=await api('pair',{})
  panel('Подключить устройство',`<p>На другом устройстве откройте <b>${esc(location.origin)}/</b> в этой сети Wi-Fi. Введите код</p><p style="font-size:35px;font-weight:700;letter-spacing:4px;text-align:center;background:#e6f4ea;padding:14px;border-radius:20px">${a.code.slice(0,4)} ${a.code.slice(4)}</p>
  <p>Действует 5 минут для одного входа. На устройстве откроется весь ваш дневник. Не сообщайте код другим людям.</p><small>На новом устройстве потребуется доверие к сертификату сервера. Если устройство потеряно, завершите остальные сеансы.</small><button class="wide" onclick="revokeOthers()">Завершить остальные сеансы</button>`)
@@ -460,7 +461,9 @@ async function submitDose(ev,med,i,source){
 }
 
 
-const config=JSON.parse(localStorage.getItem('ritm-config')||'{}')
+const diaryScope='__DIARY_SCOPE__',guestDiary=diaryScope!=='owner'&&!diaryScope.startsWith('__')
+const configKey=guestDiary?'ritm-config-'+diaryScope:'ritm-config'
+const config=JSON.parse(localStorage.getItem(configKey)||'{}')
 const deviceZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
 const tz=()=>config.zone||deviceZone()
 function entryTime(d=new Date()){return $('pastStamp').value||local(d)}
@@ -592,7 +595,7 @@ async function settings(){
  const routine=await medAPI('routine')
  let a=await api('auth-info'),zones=[...new Set(['UTC',tz(),deviceZone(),...(Intl.supportedValuesOf?.('timeZone')||['Europe/Moscow','Asia/Yekaterinburg','Europe/Berlin'])])]
  show(`<div class="row"><h2>Настройки</h2>${closeBtn}</div>
- ${a.registered?'<p>Логин настроен. На других устройствах используйте пароль или QR.</p>':'<form id="signup"><h2>Вход без QR</h2><input class="wide" name="username" autocomplete="username" minlength="2" maxlength="64" required placeholder="Придумайте логин"><input type="password" class="wide" name="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Пароль · от 12 символов" required><input type="password" class="wide" name="repeat" autocomplete="new-password" placeholder="Повторите пароль" required><button class="main wide">Создать логин и пароль</button><p id="accountError"></p></form>'}
+ ${a.guest?'<p>Вход через Telegram · /web</p>':a.registered?'<p>Логин настроен. На других устройствах используйте пароль или QR.</p>':'<form id="signup"><h2>Вход без QR</h2><input class="wide" name="username" autocomplete="username" minlength="2" maxlength="64" required placeholder="Придумайте логин"><input type="password" class="wide" name="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Пароль · от 12 символов" required><input type="password" class="wide" name="repeat" autocomplete="new-password" placeholder="Повторите пароль" required><button class="main wide">Создать логин и пароль</button><p id="accountError"></p></form>'}
  <h2>Часовой пояс</h2><select class="wide" id="timeZone"><option value="">Авто · ${esc(deviceZone())}</option>${opts(zones,config.zone)}</select><p><small>Время хранится в UTC. Лента и дни анализа пересчитываются для выбранного пояса.</small></p>
  <button class="wide" onclick="telegram()">Telegram · дневник и уведомления</button>
  ${routineForm(routine)}
@@ -606,7 +609,9 @@ async function savePrefs(){
  let n={}
  for(let k of ['glass','sip','cup']){n[k]=+$(k).value;if(!Number.isInteger(n[k])||n[k]<1||n[k]>3000)return $('error').textContent='Укажите объёмы от 1 до 3000 мл'}
  try{await storeRoutine()}catch(err){$('error').textContent=err.message;return}
- Object.assign(config,n,{zone:$('timeZone').value,instant:$('instant').checked,autoVoice:$('autoVoice').checked});localStorage.setItem('ritm-config',JSON.stringify(config));$('modal').close();banner();await refresh()
+ Object.assign(config,n,{zone:$('timeZone').value,instant:$('instant').checked,autoVoice:$('autoVoice').checked});localStorage.setItem(configKey,JSON.stringify(config))
+ if(guestDiary)try{await syncDiaryPrefs()}catch(e){$('error').textContent=e.message;return}
+ $('modal').close();banner();await refresh()
 }
 async function insights(){
  show('<div class="row"><h2>Вся история</h2>'+closeBtn+'</div><div id="report">Проверяю заполненность и повторения…</div>')
@@ -628,7 +633,7 @@ async function insights(){
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),kinds='Вода Еда Сон Пробуждение Самочувствие Симптом Лекарство Активность Заметка'.split(' '),dateLabel=s=>new Date(s+'T12:00').toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'}),opts=(list,v)=>list.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
 let rows=[],pic='',voice=false,draft,editing,analytics=false,timer,rec,stream,back=false,clearInput=false
 function say(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2900)}
-async function api(path,body,zone=tz()){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':zone},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':zone}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
+async function api(path,body,zone=tz()){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':zone,'X-Diary':diaryScope},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':zone,'X-Diary':diaryScope}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
 async function statusCheck(){try{let a=await api('status');$('status').textContent=a.online?'● '+a.model:'○ Модель недоступна'}catch{$('status').textContent='○ Нет связи с моделью'}}
 function example(){startVoice=null;if($('msg').value&&!confirm('Заменить текст примером?'))return;$('msg').value='Вчера лёг около 23:40, сегодня встал в 7:20 разбитым. В 9 выпил 250 мл воды и съел омлет с сыром. Через полчаса заболел живот слева на 4 из 10.';voice=false}
 function show(html){$('modal').removeAttribute('data-rx');$('modal').innerHTML=html+'<p id="error" style="color:#b43e23"></p>';if(!$('modal').open)$('modal').showModal()}
@@ -692,7 +697,7 @@ function waterForm(i=-1){
  <section class="rx"><b>Мои ёмкости</b><p>Введите полный объём выше и дайте ёмкости имя для быстрых кнопок и голоса. Например, «Термос» или «Бутылка спорт».</p>
  <div class="row"><input class="wide" id="vesselName" maxlength="32" placeholder="Название"><button onclick="storeCup()">Сохранить</button></div>
  ${all.slice(3).map((v,k)=>`<p>${esc(v.name)} · ${v.ml} мл <button onclick="dropCup(${k})">Убрать</button></p>`).join('')}
- <small>Хранятся на этом устройстве. Стакан, чашку и глоток можно изменить в настройках.</small></section>`)
+ <small>Для участников ёмкости синхронизируются с ботом. Стакан, чашку и глоток можно изменить в настройках.</small></section>`)
  pickWater()
 }
 function pickWater(){
@@ -707,8 +712,10 @@ function sumWater(){
  btn.textContent=btn.disabled?'Укажите объём до 20 000 мл':'Записать · '+ml+' мл'
  btn.onclick=()=>{btn.disabled=true;quick(ml,(v?.name||'Вода')+(n===1?'':' · '+(+n.toFixed(3))+' × '+fullMl()+' мл'),!!v||n%1!==0).finally(()=>btn.disabled=false)}
 }
+function syncDiaryPrefs(){return api('telegram',{op:'preferences',zone:tz(),prefs:drinkPrefs()})}
 function persistCups(items){
- config.vessels=items;localStorage.setItem('ritm-config',JSON.stringify(config));drinkShortcuts()
+ if(guestDiary)api('telegram',{op:'preferences',zone:tz(),prefs:{...drinkPrefs(),vessels:items}}).catch(()=>say('Не удалось синхронизировать ёмкости'))
+ config.vessels=items;localStorage.setItem(configKey,JSON.stringify(config));drinkShortcuts()
 }
 function dropCup(k){persistCups(drinkPrefs().vessels.filter((_,i)=>i!==k));waterForm()}
 function storeCup(){
@@ -799,10 +806,11 @@ async function telegram(op='status',extra={}){
  const privacy='<p><small>Сообщения, фотографии, голос и ответы проходят через Telegram. Для дневника используются часовой пояс и ёмкости этого устройства при подключении. В личный чат Telegram будут отправляться название, количество, форма препарата, содержание вещества, время и отметка важности. Учитывайте видимость уведомлений на экране блокировки.</small></p>'
  const disconnect='<button class="wide" onclick="if(confirm(\'Остановить бота для всех участников и удалить токен с сервера? Дневники сохранятся.\'))telegram(\'disconnect\')">Остановить бота для всех</button>'
  let body=''
- if(!a.bot)body=`<p>1. Откройте <a target="_blank" rel="noopener noreferrer" href="https://t.me/BotFather">@BotFather</a> в Telegram. Отправьте <b>/newbot</b> и создайте отдельного бота для Pulse.</p>
+ if(a.guest&&!a.connected)body='<p>Telegram временно отключён владельцем.</p>'
+ else if(!a.bot)body=`<p>1. Откройте <a target="_blank" rel="noopener noreferrer" href="https://t.me/BotFather">@BotFather</a> в Telegram. Отправьте <b>/newbot</b> и создайте отдельного бота для Pulse.</p>
  <p>2. Вставьте полученный токен здесь. Он сохранится только на сервере Pulse вне дневника.</p>
  <form onsubmit="event.preventDefault();connectTelegram(this)"><input class="wide" type="password" name="token" autocomplete="off" placeholder="Токен от BotFather" required><button class="main wide">Подключить бота</button></form>`
- else if(a.connected)body=`<p>✓ @${esc(a.bot)} · ваш чат подключён</p>${invitePanel(a,op)}
+ else if(a.connected)body=`<p>✓ @${esc(a.bot)} · ваш чат подключён</p>${a.guest?'':invitePanel(a,op)}
  <section class="rx"><h2>Запись в дневник</h2><p>Отправьте боту текст, голосовое до 3 минут или фото еды с подписью. Бот уточнит непонятное, сохранит запись и предложит отмену. На вопрос можно ответить голосом или текстом в течение 15 минут. /cancel — отменить вопрос, /help — подсказка.</p>
  <p>Задайте вопрос голосом или текстом. Например, «Какие лекарства ещё остались на сегодня?» Быстрые команды · /today, /water, /food, /meds. Для вопросов по истории · /ask и текст вопроса.</p><p>Часовой пояс бота · ${esc(a.zone)}. Чтобы обновить пояс и объёмы воды, примените настройки этого устройства.</p>
  <button class="wide" onclick="telegram('preferences')">Обновить пояс и ёмкости</button>${op==='preferences'?'<small>Обновлено</small>':''}</section><p>В назначенное время бот пришлёт напоминание. «Принял по плану» записывает всю запланированную дозу на момент нажатия. Для другой дозы или времени откройте план в Pulse.</p>
@@ -815,7 +823,7 @@ async function telegram(op='status',extra={}){
  <a href="https://t.me/${encodeURIComponent(a.bot)}?start=${encodeURIComponent(a.link)}" target="_blank" rel="noopener noreferrer">Подключить мой личный чат ↗</a>
  <p>Вернитесь сюда после запуска бота.</p><button class="wide main" onclick="telegram()">Проверить подключение</button>`:'<p>Сначала подключите свой чат. После подтверждения здесь появится кнопка «Создать приглашение».</p>'}
  <button class="wide" onclick="telegram('link')">Получить ссылку для моего чата</button>`
- panel('Telegram',body+(a.error?'<p class="rxWarn">'+esc(a.error)+'</p>':'')+(a.pending?'':privacy)+(a.bot?disconnect:'')+'<p><small>Напоминания требуют работающего IceBook и доступа к Telegram. Проверьте доставку тестовым сообщением.</small></p><button class="wide" onclick="plan()">К плану</button>')
+ panel('Telegram',body+(a.error?'<p class="rxWarn">'+esc(a.error)+'</p>':'')+(a.pending?'':privacy)+(a.bot&&!a.guest?disconnect:'')+'<p><small>Напоминания требуют работающего IceBook и доступа к Telegram. Проверьте доставку тестовым сообщением.</small></p><button class="wide" onclick="plan()">К плану</button>')
 }
 async function connectTelegram(form){
  const token=form.elements.token.value.trim()
@@ -827,7 +835,13 @@ async function checkTelegram(){
  if(document.hidden||tgChecking)return
  tgChecking=true
  try{
-  const {revision}=await api('telegram',{op:'revision'})
+  const {revision,zone,prefs}=await api('telegram',{op:'revision'})
+  if(guestDiary&&zone&&prefs&&telegramRevision!==revision){
+   for(const k of ['glass','sip','cup','vessels'])if(k in prefs)config[k]=prefs[k]
+   if(config.zone!==''||deviceZone()!==zone)config.zone=zone
+   localStorage.setItem(configKey,JSON.stringify(config))
+   banner();telegramDirty=true
+  }
   if(telegramRevision&&revision!==telegramRevision)telegramDirty=true
   telegramRevision=revision
   if(!telegramDirty)return
@@ -886,7 +900,7 @@ function reviewDay(d){
  show('<div class="row"><h2>'+dateLabel(d)+'</h2>'+closeBtn+'</div>'+meals.map(e=>'<p>'+e.kind+' · '+desc(e)+'</p>').join('')+(meals.length?'':'<p>Нет записей со временем.</p>')+(food?`<h2>Было жареное за день?</h2><div class="wrap"><button onclick="daily('${d}',1)">Да</button><button onclick="daily('${d}',0)">Нет</button><button onclick="daily('${d}',null)">Не помню</button></div>`:''))
 }
 async function daily(date,fried){await api('daily',{date,fried});$('modal').close();say('Отметка за день обновлена');if(!$('patterns').hidden)analyse()}
-async function logout(){await fetch('/logout',{method:'POST',headers:{'X-Ritm':'1'}});location.replace('/')}
+async function logout(){await fetch('/logout',{method:'POST',headers:{'X-Ritm':'1','X-Diary':diaryScope}});location.replace('/')}
 if(location.hash)history.replaceState(null,'','/')
 
 async function scan(){

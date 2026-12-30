@@ -18,12 +18,13 @@ with tempfile.TemporaryDirectory() as temp:
     env.update(RITM_DATA=temp, RITM_WEB_PORT=port)
     server = subprocess.Popen([sys.executable,'-B',str(root/'app/portal.py')], env=env)
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    def request(path, obj=None, status=200, zone='UTC'):
+    def request(path, obj=None, status=200, zone='UTC',browser=None):
         data = obj if obj is None or isinstance(obj,bytes) else json.dumps(obj).encode()
         req = urllib.request.Request('http://127.0.0.1:'+port+'/'+path,data,{'X-Ritm':'1','X-Zone':zone})
         try:
-            with client.open(req,timeout=4) as resp:
+            with (browser or client).open(req,timeout=4) as resp:
                 assert resp.status==status
+                if path.startswith('photo/'):return resp.read()
                 return json.loads(resp.read() or b'null')
         except urllib.error.HTTPError as error:
             if error.code!=status:raise
@@ -149,8 +150,18 @@ with tempfile.TemporaryDirectory() as temp:
         assert 'manual' in spoken_test('Не принял одну таблетку Примерина')
         request('treatment',dict(sample,name='Примерин 200 мг',mg='200'))
         assert 'manual' in spoken_test('одну таблетку Примерина')
+        variant=request('treatment',dict(sample,name='Демотрин'))['id']
+        typo='Принял таблетку дематрин.'
+        assert 'Демотрин' in spoken_test(typo)['question']
+        assert spoken_test(typo+'\nДа.')['dose']['med']==variant
+        assert spoken_test(typo+'\nНет')['cancel']
+        assert 'manual' in spoken_test('Не принял таблетку дематрин')
         import telegram_checks
-        telegram_checks.check(temp)
+        def guest_browser():
+            browser=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+            return lambda path,obj=None,status=200:request(path,obj,status,browser=browser)
+        telegram_checks.check(temp,guest_browser)
+        assert not request('auth-info')['guest']
         import gc
         gc.collect()
         request('logout',b'',204)

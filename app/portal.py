@@ -5,11 +5,13 @@ from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 import ritm as r
 from history_engine import compare
-import telegram_bot,accounts,journal,treatment,speech,rx_import
+import members,telegram_bot,accounts,journal,treatment,speech,rx_import
 host=accounts.host
 with r.db() as c:c.execute('create table if not exists daily(day text primary key,fried integer check(fried in (0,1)))')
 c.close()
 class Portal(r.Handler):
+    def db(self):
+        return members.database(self.profile)
     def setup(self):
         self.request.settimeout(45)
         if accounts.tls:self.request=context.wrap_socket(self.request,server_side=True)
@@ -19,10 +21,16 @@ class Portal(r.Handler):
             if self.headers.get('Host')!=host or self.headers.get('Origin') not in (None,accounts.origin) or (post and self.headers.get('X-Ritm')!='1'):return self.reply({},403)
             p=self.path
             if accounts.route(self,post) is not True:return
+            if p=='/' and not post:
+                page=(r.root/'feed.html').read_text('utf-8-sig')
+                return self.reply(page.replace('__DIARY_SCOPE__',self.scope).encode())
             self.tz=journal.zone(self.headers.get('X-Zone','UTC'))
             if p=='/telegram' and post:
                 n=int(self.headers.get('Content-Length',0));r.check(0<n<16384)
-                try:return self.reply(telegram_bot.settings(json.loads(self.rfile.read(n))))
+                try:
+                    args=json.loads(self.rfile.read(n))
+                    if self.profile:return self.reply(telegram_bot.member_settings(self.profile,args))
+                    return self.reply(telegram_bot.settings(args))
                 except (treatment.Invalid,telegram_bot.Failed) as ex:return self.reply(dict(error=str(ex)),400)
             if p in ('/rx-read','/rx-save') and post:
                 try:
@@ -30,7 +38,7 @@ class Portal(r.Handler):
                     treatment.require(0<n<(5800000 if p=='/rx-read' else 150000),'Изображение или черновик слишком большой.')
                     a=json.loads(self.rfile.read(n))
                     if p=='/rx-read':return self.reply(rx_import.extract(a))
-                    with r.db() as c:result=rx_import.save(c,a,self.tz)
+                    with self.db() as c:result=rx_import.save(c,a,self.tz)
                     return self.reply(result)
                 except treatment.Invalid as ex:return self.reply(dict(error=str(ex)),400)
                 except Exception:
@@ -39,7 +47,7 @@ class Portal(r.Handler):
                 n=int(self.headers.get('Content-Length',0));r.check(0<n<6000000)
                 data=json.loads(self.rfile.read(n))
                 try:
-                    with r.db() as c:
+                    with self.db() as c:
                         result=treatment.perform(c,data,self.tz) if p=='/treatment' else speech.route(c,data,self.tz)
                     return self.reply(result)
                 except treatment.Invalid as ex:return self.reply(dict(error=str(ex)),400)
@@ -53,14 +61,14 @@ class Portal(r.Handler):
                     raw=json.loads(r.call(r.base+'/chat/completions',payload,timeout=40))['choices'][0]['message']['content']
                     return json.loads(raw[raw.index('{'):raw.rindex('}')+1])['order']
                 n=int(self.headers.get('Content-Length',0));r.check(0<n<512);self.rfile.read(n)
-                with r.db() as c:
+                with self.db() as c:
                     events=journal.Calendar(c,self.tz).items()
                     meds=treatment.factors(c,self.tz)
                 return self.reply(journal.discover(events,r.datetime.now(self.tz).date(),rank,meds))
             if post and p in ('/daily','/history','/scan'):
                 n=int(self.headers.get('Content-Length',0));r.check(0<n<4096)
                 a=json.loads(self.rfile.read(n))
-                with r.db() as c:
+                with self.db() as c:
                     cal=journal.Calendar(c,self.tz)
                     if p=='/scan':
                         results=[]
@@ -79,12 +87,12 @@ class Portal(r.Handler):
                         return self.reply({})
                     return self.reply(compare(cal,a))
             if p=='/feed' and not post:
-                with r.db() as c:
+                with self.db() as c:
                     rows=c.execute("""select e.id,e.body,s.text,length(s.photo)>0,s.created,s.mode,s.model,s.id from events e join sources s on s.id=e.source order by coalesce(nullif(json_extract(e.body,'$.at'),''),s.created) desc,e.rowid desc""").fetchall()
                     tracked={x[0] for x in c.execute('select event from doses')}
                 return self.reply([dict(**journal.decode(b,self.tz),tracked=i in tracked,id=i,text=t,pic='/photo/'+s if photo else '',created=journal.convert(d,journal.UTC,self.tz) if d.endswith('Z') else d,mode=m,model=l,source=s) for i,b,t,photo,d,m,l,s in rows])
             if p.startswith('/photo/') and not post:
-                with r.db() as c:row=c.execute('select photo from sources where id=?',(p[7:],)).fetchone()
+                with self.db() as c:row=c.execute('select photo from sources where id=?',(p[7:],)).fetchone()
                 if not row or not row[0]:return self.reply({},404)
                 data=r.base64.b64decode(row[0].split(',')[1])
                 self.send_response(200);self.send_header('Cache-Control','no-store');self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return

@@ -92,6 +92,7 @@ def save_events(c,a,tz):
             c.execute('insert into events values(?,?,?,null)',(str(uuid.uuid4()),uid,journal.encode(validate(e),tz)))
 
 class Handler(BaseHTTPRequestHandler):
+    db=staticmethod(db)
     def log_message(self,*a):pass
     def reply(self,obj,status=200):
         html=isinstance(obj,bytes)
@@ -114,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
                     ids=[x['id'] for x in json.loads(call(base+'/models',timeout=4))['data']]
                     return self.reply(dict(model=model,online=model in ids))
                 if path=='/feed':
-                    with db() as c:
+                    with self.db() as c:
                         rows=c.execute('select e.id,e.body,s.text,s.photo,s.created,s.mode,s.model,s.id from events e join sources s on s.id=e.source order by coalesce(nullif(json_extract(e.body,"$.at"),""),s.created) desc,e.rowid desc').fetchall()
                     return self.reply([dict(**json.loads(b),id=i,text=t,pic=p,created=d,mode=m,model=l,source=s) for i,b,t,p,d,m,l,s in rows])
             else:
@@ -125,12 +126,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(dict(text=transcribe(body).decode()))
                 a=json.loads(body)
                 if path=='/delete':
-                    with db() as c:
+                    with self.db() as c:
                         c.execute('delete from events where id=?',(a['id'],))
                         c.execute('delete from sources where not exists(select 1 from events where source=sources.id)')
                     return self.reply({})
                 if path=='/edit':
-                    with db() as c:
+                    with self.db() as c:
                         check(not c.execute('select 1 from doses where event=?',(a['id'],)).fetchone())
                         c.execute('update events set body=?,edited=? where id=?',(journal.encode(validate(a['event']),self.tz),datetime.now().astimezone().isoformat(),a['id']))
                     return self.reply({})
@@ -144,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
                         print('parse:',type(ex).__name__,getattr(ex,'code',''),flush=True)
                         return self.reply(dict(error='Не удалось получить корректный ответ модели. Повторите или сохраните заметку.'),422)
                 if path=='/save':
-                    with db() as c:save_events(c,a,self.tz)
+                    with self.db() as c:save_events(c,a,self.tz)
                     return self.reply({})
             self.reply({},404)
         except Exception as ex:self.reply(dict(error='Проверьте поля записи' if isinstance(ex,(ValueError,TypeError,KeyError)) else 'Сервис недоступен'),400)

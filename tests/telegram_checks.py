@@ -8,7 +8,7 @@ import treatment as t
 import ritm as r
 import journal
 
-def check(temp):
+def check(temp,guest_browser):
     log=[]
     def api(cfg,method,**payload):
         log.append((method,payload))
@@ -178,6 +178,56 @@ def check(temp):
         assert members.find(cfg,51)['zone']=='Europe/Moscow'
         assert bot.settings(dict(op='status'))['members']==2
         print('Private invitation and isolation OK')
+
+        import re
+        import accounts
+        with patch.object(bot.time,'time',side_effect=None,return_value=datetime.now(timezone.utc).timestamp()):
+            web=guest_browser()
+            other=guest_browser()
+            bot.handle(cfg,private(50,'/web',7))
+            pin=re.search(r'\b[0-9]{8}\b',log[-1][1]['text'])[0]
+            web('web-login',dict(code=pin),204)
+            other('web-login',dict(code=pin),403)
+            assert web('auth-info')['guest']
+            assert [x['value'] for x in web('feed')]==[680]
+            web('pair',{},403)
+            web('register',{},403)
+            web('telegram',dict(op='invite'),400)
+            web('telegram',dict(op='disconnect'),400)
+            bot.handle(cfg,private(51,'/start web',8))
+            other('web-login',dict(code=re.search(r'\b[0-9]{8}\b',log[-1][1]['text'])[0]),204)
+            assert [x['value'] for x in other('feed')]==[155]
+            event=dict(kind='Вода',title='Вода',at='2026-01-01T10:00',end='',precision='точно',value=100,zone='')
+            photo=t.uid()
+            web('save',dict(source=photo,mode='ручной',text='test',pic='data:image/jpeg;base64,/9j/2Q==',now=event['at'],events=[event]))
+            assert web('photo/'+photo)==b'\xff\xd8\xff\xd9'
+            other('photo/'+photo,status=404)
+            assert len(web('feed'))==2 and len(other('feed'))==1
+            web('daily',dict(date='2026-01-01',fried=1))
+            webmed=web('treatment',dict(op='med',name='Web fixture',alias='',form='таблетка',ingredient='Макет',mg='10'))
+            board=dict(op='board',day='2026-01-01')
+            assert len(web('treatment',board)['meds'])==1 and not other('treatment',board)['meds']
+            web('treatment',dict(op='course',med=webmed['id'],start='2026-01-01',finish='2026-01-01',
+                                 times=[dict(time='12:35',qty='1')],important=False))
+            with patch.object(bot.time,'time',return_value=now.timestamp()):
+                bot.sync(alice)
+                payload=log[-1][1]
+                assert payload['chat_id']==50 and 'Web fixture' in payload['text']
+                button=payload['reply_markup']['inline_keyboard'][0][0]['callback_data']
+                callback=dict(data=button,message=dict(chat=dict(type='private',id=50),message_id=len(log)))
+                callback['from']=dict(id=50)
+                assert 'записан' in bot.action(alice,callback)
+            assert web('treatment',board)['slots'][0]['event']
+            assert not other('treatment',board)['slots']
+            assert web('telegram',dict(op='preferences',zone='Asia/Almaty',prefs=dict(glass=275)))['guest']
+            assert members.find(cfg,50)['prefs']['glass']==275
+            assert not members.find(cfg,51)['prefs']
+            web('revoke',{})
+            web('logout',b'',204)
+            web('feed',status=401)
+            assert len(other('feed'))==1
+        assert '780 мл' in guest(alice,'/water',9)['text']
+        print('Telegram web login and two-way sync OK')
 
         bot.settings(dict(op='disconnect'))
         assert not bot.path.exists()

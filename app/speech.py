@@ -32,6 +32,20 @@ def match_name(m,original):
         if match:return match
     return None
 
+def sound_match(m,line):
+    # A single unstressed о/а substitution can only trigger a question.
+    for phrase in (m['name'],m.get('alias')):
+        if not phrase:continue
+        stem=re.sub(r'\s*\d+(?:[.,]\d+)?\s*(?:мг|mg)$','',norm(phrase)).strip()
+        if not re.fullmatch('[а-я]{6,}',stem):continue
+        for word in re.finditer(r'\b[а-я]+\b',line):
+            token=word[0]
+            if token.endswith(('а','у','е')) and len(token)==len(stem)+1:token=token[:-1]
+            if len(token)!=len(stem):continue
+            diffs=[{a,b} for a,b in zip(token,stem) if a!=b]
+            if diffs==[{'а','о'}]:return word
+    return None
+
 def route(c,a,tz):
     text=clean(a['text'],4000)
     stamp=a['now'];datetime.strptime(stamp,'%Y-%m-%dT%H:%M')
@@ -41,6 +55,12 @@ def route(c,a,tz):
     for m in meds(c):
         match=match_name(m,original)
         if match:matches.append((m,match))
+    uncertain=False
+    if not matches:
+        for m in meds(c):
+            match=sound_match(m,original)
+            if match:matches.append((m,match))
+        uncertain=bool(matches)
     if len(matches)>1:return dict(manual='Распознано несколько препаратов. Отметьте каждый отдельно в плане.')
     if matches:
         m,match=matches[0]
@@ -53,6 +73,13 @@ def route(c,a,tz):
         if re.search(r'[/]|(?:\d+\s*(?:и|или|до)\s*\d+)',tail.replace('1/2','').replace('1/4','')):
             return dict(manual='Проверьте количество в плане.')
         if re.search(r'\b(?:вод\w*|съел\w*|болит|также|ещ[её]|и)\b',tail):return dict(manual='Запишите лекарство отдельно от остальных событий.')
+        if uncertain:
+            if not answers:
+                return question('Распознано «'+match[0]+'». Вы имели в виду «'+m['name']+'» ('+m['mg']+' мг, '+m['form']+')? Скажите «да» или «нет».')
+            if norm(answers.pop(0)).strip(' .!') not in ('да','да верно','верно','подтверждаю','да правильно'):
+                return dict(cancel=True)
+        if m['form']=='таблетка':
+            tail=re.sub(r'\b(принял[а]?|выпил[а]?)\s+таблетку\b',r'\1 одну таблетку',tail)
         qty=find_quantity(tail,m['form'])
         if not qty and answers:
             qty=find_quantity(answers[0],m['form']);answers=answers[1:]

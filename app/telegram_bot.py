@@ -36,11 +36,50 @@ def init():
     with closing(r.db()) as c,c:
         members.init(c)
         init_diary(c)
+        ids=c.execute('select member from tg_members').fetchall()
+    for ident, in ids:
+        with closing(members.database(dict(member=ident,session=ident))) as db,db:
+            t.schema(db)
+            init_diary(db)
 
 def init_diary(c):
+    c.execute('create table if not exists daily(day text primary key,fried integer check(fried in (0,1)))')
     tg_diary.init(c)
     c.execute('''create table if not exists tg_sent(
         code text primary key,slot text unique,stamp text,msg integer,session text)''')
+
+revisions={}
+def changed(cfg):
+    global revision
+    if cfg.get('member'):revisions[cfg['member']]=secrets.token_hex(8)
+    else:revision=secrets.token_hex(8)
+
+def member_settings(profile,a):
+    key=profile['member']
+    if a['op']=='revision':
+        with closing(r.db()) as c:
+            saved=c.execute('select prefs from tg_preferences where member=?',(key,)).fetchone()
+        return dict(revision=revisions.setdefault(key,secrets.token_hex(8)),zone=profile['zone'],prefs=json.loads(saved[0]) if saved else {})
+    t.require(a['op'] in ('status','preferences','test'),'Настройки владельца недоступны.')
+    cfg=load()
+    connected=bool(cfg and members.namespace(cfg)==profile['bot'])
+    if a['op']=='test':
+        t.require(connected,'Бот отключён.')
+        call(cfg,'sendMessage',chat_id=profile['chat'],text='Pulse · проверка связи с вашим дневником.')
+    if a['op']=='preferences':
+        prefs=a.get('prefs',{})
+        t.require(isinstance(prefs,dict) and len(prefs.get('vessels',[]))<=20)
+        for name in ('glass','cup','sip'):
+            if name in prefs:t.require(type(prefs[name]) is int and 1<=prefs[name]<=3000)
+        vessels=prefs.get('vessels',[])
+        t.require(type(vessels) is list and all(isinstance(v,dict) and isinstance(v.get('name'),str)
+                  and 0<len(v['name'])<=32 and type(v.get('ml')) is int and 1<=v['ml']<=20000 for v in vessels))
+        profile['zone']=journal.zone(a['zone']).key
+        with closing(r.db()) as c,c:
+            c.execute('update tg_members set zone=? where member=?',(profile['zone'],key))
+            c.execute('insert or replace into tg_preferences values(?,?)',(key,json.dumps(prefs)))
+        changed(profile)
+    return dict(guest=True,zone=profile['zone'],bot=cfg.get('bot') if connected else None,connected=connected)
 
 def settings(a):
     global health
@@ -137,7 +176,7 @@ def action(cfg,q):
     code,_,op=q.get('data','').partition(':')
     if code=='undo':
         with closing(members.database(cfg)) as c,c:result=tg_diary.undo(c,cfg['session'],op)
-        if not cfg.get('member'):revision=secrets.token_hex(8)
+        changed(cfg)
         try:call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=result,reply_markup=dict(inline_keyboard=[]))
         except Failed:pass
         return result
@@ -168,7 +207,7 @@ def action(cfg,q):
             t.change_slot(c,dict(op='move',id=s['id'],time=clock))
             result='Перенесено на '+clock
         else:return 'Неизвестное действие'
-    if not cfg.get('member'):revision=secrets.token_hex(8)
+    changed(cfg)
     return result
 
 def handle(cfg,update):
@@ -201,8 +240,18 @@ def handle(cfg,update):
         store(cfg)
         call(cfg,'sendMessage',chat_id=uid,text='Вернитесь в Pulse и подтвердите подключение этого чата.')
     elif profile:
-        if text.split(' ',1)[0]=='/zone':
+        if text in ('/web','/start web'):
+            if not profile.get('member'):
+                call(cfg,'sendMessage',chat_id=uid,text='Для владельца доступны вход по паролю, QR или коду с другого устройства.')
+                return
+            import accounts
+            pin=accounts.web_code(profile)
+            call(cfg,'sendMessage',chat_id=uid,protect_content=True,
+                 text='Вход в ваш дневник Pulse\n'+accounts.origin+'/\n\nОдноразовый код · '+pin+
+                 '\n\nВведите его на странице входа в течение 5 минут. Не сообщайте его другим людям. Сайт доступен внутри сети сервера.')
+        elif text.split(' ',1)[0]=='/zone':
             call(cfg,'sendMessage',chat_id=uid,text=members.set_zone(profile,text))
+            changed(profile)
         else:tg_diary.enqueue(profile,msg)
     elif text=='/start' or text.startswith('/start '):
         members.welcome(call,cfg,uid,text.partition(' ')[2])

@@ -1,5 +1,5 @@
 """Separate Telegram diaries. Only the server selects the database."""
-import re, secrets, sqlite3, time
+import json, re, secrets, sqlite3, time
 from contextlib import closing
 import ritm as r
 import treatment as t
@@ -7,6 +7,7 @@ import journal
 
 def init(c):
     c.executescript('''
+    create table if not exists tg_preferences(member text primary key, prefs text not null);
     create table if not exists tg_members(
       bot text, chat integer, member text unique not null, zone text not null, since real not null,
       primary key(bot,chat));
@@ -29,8 +30,10 @@ def database(cfg):
 
 def as_profile(cfg,row):
     chat,member,zone,since=row
+    with closing(r.db()) as c:
+        stored=c.execute('select prefs from tg_preferences where member=?',(member,)).fetchone()
     return dict(token=cfg['token'],chat=chat,member=member,parent=cfg['session'],
-                session=member,zone=zone,since=since,prefs={})
+                session=member,zone=zone,since=since,prefs=json.loads(stored[0]) if stored else {})
 
 def profiles(cfg):
     if not cfg:return []
