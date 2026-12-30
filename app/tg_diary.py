@@ -5,12 +5,16 @@ from datetime import datetime
 import journal
 import ritm as r
 import speech
+import diary_questions as questions
 import treatment as t
 
 wake=threading.Event()
 HELP=('Отправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
       'Одно фото — одна запись. Пример: «Выпил 250 мл воды». '
       'На вопрос можно ответить голосом или текстом в течение 15 минут.\n'
+      'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
+      '/today — сводка за день\n/water — вода\n/food — еда\n/meds — лекарства\n'
+      '/ask вопрос — спросить о дневнике\n'
       '/cancel — сбросить уточнение\n/new — начать новую запись\n/help — подсказка. '
       'Для отмены записи нажмите кнопку под ответом.')
 
@@ -74,12 +78,20 @@ def prepare(bot,cfg,c,msg):
     if command in ('/help','/start'):return dict(reply=HELP)
     if command in ('/cancel','/new') or text.lower() in ('отмена','отменить'):
         return dict(reply='Уточнение сброшено. Можно отправить новую запись.',clear=True)
-    if text.startswith('/'):return dict(reply=HELP)
+    if text.startswith('/') and command not in questions.COMMANDS and command!='/ask':return dict(reply=HELP)
     photo='photo' in msg or 'document' in msg
     if 'voice' in msg:
         t.require(msg['voice'].get('duration',0)<=180,'Запишите голосовое до 3 минут.')
         text=decode_voice(fetch(bot,cfg,msg['voice']))
     if text.lower().strip(' .!') in ('отмена','отменить'):return dict(reply='Отменено.',clear=True)
+    if questions.is_question(text):
+        if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
+        try:
+            answer=questions.answer(c,text,msg['date'],journal.zone(cfg.get('zone','UTC')))
+            if len(answer)>3450:answer=answer[:3400]+'\nОтвет сокращён. Уточните период или откройте Pulse.'
+            return dict(reply=answer)
+        except Exception:
+            return dict(reply='Не удалось получить ответ. Записи не менялись. Попробуйте /today или уточните вопрос.')
     pending=c.execute('select body from tg_question where session=? and expires>?',(cfg['session'],time.time())).fetchone()
     if pending and not photo:
         data=json.loads(pending[0])

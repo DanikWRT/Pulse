@@ -16,7 +16,7 @@ def check(temp):
         if method=='getWebhookInfo':return dict(url='')
         return dict(message_id=len(log))
     now=datetime(2026,1,1,12,tzinfo=timezone.utc)
-    with patch.object(bot,'path',Path(temp)/'test-bot.json'),patch.object(bot,'call',api),patch.object(bot.time,'time',side_effect=lambda:now.timestamp()),patch.object(t,'now',lambda z:now.astimezone(z).strftime('%Y-%m-%dT%H:%M')):
+    with patch.object(r,'call',side_effect=AssertionError("unexpected network")),patch.object(bot,'path',Path(temp)/'test-bot.json'),patch.object(bot,'call',api),patch.object(bot.time,'time',side_effect=lambda:now.timestamp()),patch.object(t,'now',lambda z:now.astimezone(z).strftime('%Y-%m-%dT%H:%M')):
         bot.init()
         info=bot.settings(dict(op='setup',token='123456:'+'x'*35))
         assert not info['connected'] and 'token' not in info
@@ -99,6 +99,35 @@ def check(temp):
                 assert not c.execute('select 1 from tg_inbox where done=0').fetchone()
         assert send(107,text='/help') and '/cancel' in log[-1][1]['text']
         print('Telegram diary OK')
+
+        import json
+        with closing(r.db()) as c:
+            def snapshot():
+                return tuple(c.execute('select count(*) from '+name).fetchone()[0] for name in ('sources','events','doses','slots'))
+            baseline=snapshot()
+            assert send(108,text='Что я сегодня ел?')
+            assert 'завтрак' in log[-1][1]['text'] and 'reply_markup' not in log[-1][1]
+            assert send(109,text='Какие препараты я уже принял и какие ещё осталось принять')
+            summary=log[-1][1]['text']
+            assert 'Отмечено' in summary and 'без отметки' in summary and 'Пропущено' in summary and '15:30' in summary,summary
+            with patch.object(diary,'fetch',return_value=b'fake'),patch.object(diary,'decode_voice',return_value='Сколько воды сегодня выпил'):
+                assert send(110,voice=dict(file_id='fake',duration=2))
+                assert 'Вода' in log[-1][1]['text'] and 'reply_markup' not in log[-1][1]
+            with patch.object(r,'call',return_value=json.dumps(dict(choices=[dict(message=dict(content='Ответ по дневнику'))])).encode()) as model:
+                assert send(111,text='Как я себя чувствовал за последние 7 дней?')
+                assert 'Ответ по дневнику' in log[-1][1]['text']
+                prompt=model.call_args.args[1]['messages'][1]['content']
+                assert 'Спина' in prompt and 'base64' not in prompt
+            with patch.object(r,'call',side_effect=TimeoutError()):
+                assert send(112,text='/ask Как менялся сон?')
+                assert 'Записи не менялись' in log[-1][1]['text']
+            assert send(113,text='/today')
+            assert 'Еда' in log[-1][1]['text'] and 'Вода' in log[-1][1]['text']
+            assert snapshot()==baseline
+            assert send(114,text='Выпил стакан воды')
+            assert send(115,text='/water')
+            assert '320 мл' in log[-1][1]['text'],log[-1][1]['text']
+        print('Read-only diary questions OK')
 
         bot.settings(dict(op='disconnect'))
         assert not bot.path.exists()
