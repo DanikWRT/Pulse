@@ -146,6 +146,10 @@ def interpret(bot,cfg,c,msg,stage,previous):
             if not med or label!=med_label(idx,med):return dict(reply='Справочник изменился. Повторите запись.',clear=True)
             data.pop('selectMed')
             data['chosenMed']=ident
+            initial=speech.norm(data['text'].split('\n')[0]).strip(' .!')
+            unit=re.fullmatch(r'(?:я )?(?:принял[а]?|выпил[а]?) (?:одну|1) (таблетку|капсулу) [а-я-]+',initial)
+            if unit and med['form']==unit[1][:-1]+'а':
+                data['explicitUnit']=' одну '+unit[1]
             data['text']=med['name']
             result=speech.selected(c,data,tz)
     elif data.get('chosenMed'):result=speech.selected(c,data,tz)
@@ -190,7 +194,7 @@ def save(c,session,mid,prepared):
         if 'dose' in result:
             dose=result['dose']
             title=t.record(c,dose,tz)['title']
-            lines=[dose['at'].replace('T',' ')+' · '+title]
+            lines=[dose['at'].replace('T',' ')+' · '+part for part in title.split('\n')]
         else:
             data.update(mode='голос + LLM' if data.get('voice') else 'LLM',events=result['events'])
             r.save_events(c,data,tz)

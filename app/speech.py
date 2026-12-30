@@ -20,6 +20,12 @@ def match_name(m,original):
     for phrase in (m['name'],m.get('alias')):
         if not phrase:continue
         name=norm(phrase)
+        if name=='магний хелат':
+            variant=re.search(r'\bмагни(?:й|я|ем|ю)[ -]+х[еи]лат(?:а|ом|у)?\b',original)
+            if variant:return variant
+        if name in ('магний','магний хелат'):
+            variant=re.search(r'\bмагни(?:й|я|ем|ю)\b',original)
+            if variant:return variant
         exact=re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)',original)
         if exact:return exact
         base=re.sub(r'\s*[,(-]?\s*\d+(?:[.,]\d+)?\s*(?:мг|mg)\s*\)?$','',name).strip()
@@ -90,6 +96,19 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
         return dict(manual='Не записано. Для этой формы нужна отдельная проверка в Pulse.')
     if re.search(r'\b(?:не|нет|забыл\w*|планирую|завтра|выпью|пропус\w*|перен\w*|нужно|надо|потом|через|или|после)\b|\?',original):
         return dict(manual='Не записано. Если приём уже состоялся, скажите название, количество и время одной фразой.')
+    water=None
+    after=original[match.end():]
+    drink=re.search(r'\b(?:запил[аи]?|выпил[аи]?)\s+(.+)$',after)
+    if drink and re.search(r'\bвод(?:ы|у|ой|ою|а)\b',drink[1]):
+        from hydration import simple_water
+        liquid=re.sub(r'\bвод(?:ой|ою)\b','воды',drink[1])
+        liquid=re.sub(r'\b(?:полн(?:ый|ой|ым|ую|ая)|одной|одним)\b',' ',liquid)
+        liquid=re.sub(r'\b(кружк|чашк)ой\b',r'\1у',liquid)
+        liquid=re.sub(r'\bстаканом\b','стакан',liquid)
+        liquid=re.sub(r'\bглотком\b','глоток',liquid)
+        water=simple_water(norm(liquid),a.get('prefs',{}),base)
+        if not water:return dict(manual='Не удалось определить объём воды. Повторите с объёмом в мл. Ничего не записано.')
+        original=re.sub(r'(?:\bи\b|[,.!\s])+$','',original[:match.end()+drink.start()])
     tail=(original[:match.start()]+' '+original[match.end():]).strip(' ,.—-')
     tail,stamp=parse_when(tail,base,tz)
     if re.search(r'\d\s*(?:мг|mg|мкг|миллиграм)',tail):
@@ -139,13 +158,16 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
         else:break
     if pending_time:return prompt('Уточните время приёма, например «20 минут назад».',[])
     if not qty:return quantity_question()
-    slots=[];has_plan=False
+    slots=[];has_plan=False;due=[]
     for p in rows(c,'select * from courses where med=?',(m['id'],)):
         z=journal.zone(p['tz']);day=journal.convert(stamp,tz,z)[:10]
         if p['start']<=day<=p['finish']:
             has_plan=True
+            start=len(slots)
             slots+=rows(c,'''select s.* from slots s left join doses d on d.slot=s.id
                 where s.day=? and s.course=? and d.event is null and not s.skipped order by at''',(day,p['id']))
+            local=datetime.fromisoformat(journal.convert(stamp,tz,z))
+            due.extend(s for s in slots[start:] if timedelta(0)<=local-datetime.fromisoformat(day+'T'+s['at'])<=timedelta(hours=1))
     if has_plan and not slots:return dict(manual='Все приёмы за эту дату закрыты. Дополнительную дозу не записываю.')
     if c.execute("select 1 from doses d join events e on e.id=d.event where d.med=? and abs((julianday(json_extract(e.body,'$.at'))-julianday(?))*1440)<15",(m['id'],journal.convert(stamp,tz,journal.UTC)+'Z')).fetchone():
         return dict(manual='Уже есть отметка этого препарата в пределах 15 минут от указанного времени. Повторно не записано. /meds — посмотреть отметки.')
@@ -154,7 +176,9 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
         guard=[s['id']+s['at'] for s in slots]
         if a.get('offered') and a['offered']!=guard:
             return dict(manual='Расписание изменилось. Ничего не записано. Отправьте исходное сообщение заново.')
-        if len(slots)>1:
+        if len(slots)>1 and len(due)==1 and due[0]==slots[0] and not answers and not a.get('offered') and all(num(s['qty'])==num(qty) for s in slots):
+            choice=due[0]
+        elif len(slots)>1:
             a['offered']=guard
             times=[s['at'] for s in slots]
             while answers:
@@ -173,7 +197,7 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
         if not answers or answers[-1] not in YES:
             prefix='В расписании '+choice['qty']+' × '+m['form']+'. ' if mismatch else ''
             return prompt(prefix+'Записать фактический приём '+label+' · '+qty+' × '+m['form']+' в '+stamp.replace('T',' ')+'?', ['Да','Нет'])
-    return dict(dose=dict(med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
+    return dict(dose=dict(waterMl=water['value'] if water else None,waterEstimated=bool(water and water['estimated']),med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
 
 
 def selected(c,a,tz):
@@ -181,7 +205,8 @@ def selected(c,a,tz):
     if not m or m['name']!=a['text'].split('\n')[0]:return dict(manual='Справочник изменился. Повторите запись.')
     original=norm(m['name'])
     answers=[norm(x).strip(' .!,') for x in a['text'].split('\n')[1:]]
-    return medicine(c,a,tz,m,re.fullmatch(re.escape(original),original),False,original,answers)
+    suffix=a.get('explicitUnit','')
+    return medicine(c,a,tz,m,re.match(re.escape(original),original),False,original+suffix,answers)
 
 def route(c,a,tz):
     text=clean(a['text'],4000)

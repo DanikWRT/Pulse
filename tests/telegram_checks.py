@@ -258,6 +258,18 @@ def check(temp,guest_browser):
             assert 'состав' in guest(bob,'/retry',53)['text']
             assert parse.call_args.args[0]=='На обед суп'
         guest(bob,'/cancel',54)
+        with closing(members.database(bob)) as c,c:
+            salt=t.inventory(c,dict(name='Магний хелат',form='таблетка',ingredient='Макет',alias='магний',mg='50'))['id']
+            t.course(c,dict(med=salt,start='2026-01-01',finish='2026-01-01',important=False,
+                            times=[dict(time='15:00',qty='1'),dict(time='21:00',qty='1')]),journal.zone('Europe/Moscow'))
+        combo=guest(bob,'Я принял 1 таблетку магния хилат и запил полной кружкой воды.',55)
+        assert '200 мл' in combo['text'] and '50 мг' in combo['text'],combo
+        with closing(members.database(bob)) as c,c:
+            source=c.execute('select source from tg_inbox where mid=55').fetchone()[0]
+            assert c.execute('select count(*) from events where source=?',(source,)).fetchone()[0]==2
+            diary.undo(c,bob['session'],source)
+            assert not c.execute('select 1 from doses where med=?',(salt,)).fetchone()
+            assert not c.execute('select 1 from events where source=?',(source,)).fetchone()
         print('Telegram medicine dialog OK')
         import trial,portal,threading,http.client
         url='https://demo.trycloudflare.com'

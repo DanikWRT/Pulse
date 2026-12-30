@@ -128,6 +128,10 @@ def record(c,a,tz,precision="точно"):
     c.execute('insert into sources values(?,?,?,?,?,?,?)',(source,str(a.get('text') or title)[:4000],'',now(journal.UTC)+'Z',datetime.now(timezone.utc).isoformat(),mode,r.model if a.get('spoken') else ''))
     c.execute('insert into events values(?,?,?,null)',(eid,source,journal.encode(e,tz)))
     c.execute('insert into doses values(?,?,?,?,?)',(eid,mid,slot,fmt(qty),fmt(mg)))
+    if a.get('waterMl') is not None:
+        water=r.validate(dict(title='Вода при приёме препарата',kind='Вода',value=a['waterMl'],estimated=a.get('waterEstimated',False),at=stamp,end='',precision=precision,zone=''))
+        c.execute('insert into events values(?,?,?,null)',(uid(),source,journal.encode(water,tz)))
+        title+='\nВода · '+('≈ ' if water['estimated'] else '')+str(water['value'])+' мл'
     return dict(title=title,source=source)
 def retrospective(c,a):
     plan=one(c,'select * from courses where id=?',(a['course'],))
