@@ -148,6 +148,7 @@ function rxAssemble(){
   b.refs=[x,...(pack?[pack]:[])];b.warnings=b.refs.map(z=>z.warning).filter(Boolean)
   b.duration=x.duration?{...x.duration,max:x.duration.high}:null;b.count=x.count
   b.notes=x.notes;b.start=x.start||rxStartDate;b.days=x.days;b.finish=x.finish||courseEnd(b.start,b.duration,b.days);b.times=x.times.map(t=>({...t}));b.frequency=x.freq
+  for(const t of b.times)computeClock(t,boardData.routine||{})
   if(b.plan&&!b.times.length)b.times.push({time:'',qty:''})
   if(x.duration&&x.finish&&x.start&&courseEnd(x.start,b.duration,x.days)!==x.finish){b.warnings.push('Даты расходятся с длительностью. Сверьте окончание курса.');b.finish=''}
   for(let key of rxFields){
@@ -218,7 +219,7 @@ function rxCard(b,i){
  ${b.count&&!b.duration&&b.form.endsWith('· мл')?`<button type="button" onclick="rxDaily(${i})">Подтвердить схему · 1 раз в день, ${b.count} дней</button>`:''}
  ${rxInput(i,'days','Дней · вычислит последнюю дату','number','min="1" max="730" id="rxDays'+i+'"')}
  <p><small>Время и количество единиц на один приём${b.frequency?' · распознано раз в день: '+b.frequency:''}</small></p>
- ${b.times.map((t,j)=>`${t.label?'<small>'+esc(t.label)+'</small>':''}<div class="row rxTime"><input aria-label="Часы"  type="time" required value="${esc(t.time)}" oninput="rxDraft[${i}].times[${j}].time=this.value"><input aria-label="Количество единиц" placeholder="Единиц" type="number" step="any" min="0.00001" required value="${esc(t.qty)}" oninput="rxDraft[${i}].times[${j}].qty=this.value"><button type="button" aria-label="Убрать время" onclick="rxDraft[${i}].times.splice(${j},1);rxEdit(${i})">×</button></div>`).join('')}
+ ${b.times.map((t,j)=>`<small id="clock-${i}-${j}">${esc([t.label,t.hint||(t.time?'Время из назначения':'')].filter(Boolean).join(' · '))}</small><div class="row rxTime"><input aria-label="Часы"  type="time" required value="${esc(t.time)}" oninput="manualClock(${i},${j},this)"><input aria-label="Количество единиц" placeholder="Единиц" type="number" step="any" min="0.00001" required value="${esc(t.qty)}" oninput="rxDraft[${i}].times[${j}].qty=this.value"><button type="button" aria-label="Убрать время" onclick="rxDraft[${i}].times.splice(${j},1);rxEdit(${i})">×</button></div>`).join('')}
  <button type="button" class="wide" onclick="rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})" ${b.times.length>=12?'disabled':''}>＋ Время</button>
  <label>Указания врача<textarea class="wide" maxlength="300" oninput="rxSet(${i},'notes',this.value)">${esc(b.notes)}</textarea></label>
  <label><input type="checkbox" ${b.important?'checked':''} onchange="rxSet(${i},'important',this.checked)"> Особо важный приём</label>`:''}`:''}</section>`
@@ -228,6 +229,7 @@ function rxEdit(i){
  rxShow(2,`<p>Сверьте поля с оригиналами. Нажмите снимок, чтобы увеличить. Снимите галочку у лишних карточек.</p>
  <div class="wrap">${rxPhotos.map((p,k)=>`<img alt="Снимок ${k+1}" onclick="zoom(this)" src="${p.pic}">`).join('')}</div>
  <small>Поддерживаются ежедневные схемы и одно вещество на препарат. Неясные поля заполните только по назначению. Пустое время не создаёт напоминаний.</small>
+ <details id="routineBox" ${rxDraft.some(b=>b.times.some(t=>t.anchor&&!t.time))?'open':''}><summary style="cursor:pointer;padding:12px">Распорядок дня · изменить часы</summary>${routineForm(boardData.routine||{},true)}</details>
  <section class="rx"><label>Общая дата начала приёма<input type="date" id="allStart" class="wide" value="${rxStartDate||planDay}" onchange="rxStartDate=this.value"></label>
  <button class="wide" onclick="applyStart()">Применить к выбранным курсам</button><small>Проверьте пересчитанные даты окончания. Прошлые приёмы можно отметить после сохранения в разделе «Курсы».</small></section>
  <form onsubmit="rxPreview(event)">${rxDraft.map(rxCard).join('')}
@@ -258,7 +260,7 @@ function rxPreview(ev){
   return `<section class="rx"><h2>${esc(b.name)}</h2>${b.refs.map(rxRef).join('')}${b.warnings.map(s=>'<p class="rxWarn">'+esc(s)+'</p>').join('')}
   <p>${esc(b.ingredient)} · ${strengthText(b)}</p>
   ${b.plan?`<strong>${esc(b.start)} — ${esc(b.finish)}</strong><p>Дней · ${days} · Приёмов · ${days*b.times.length}</p><p>За день · ${+b.times.reduce((a,t)=>a+Number(t.qty),0).toFixed(5)} · за курс · ${+(days*b.times.reduce((a,t)=>a+Number(t.qty),0)).toFixed(5)} (${esc(b.form)})</p>
-  ${b.times.map(t=>`<p>${esc(t.time)} · ${doseText(b,t.qty)}</p>`).join('')}
+  ${b.times.map(t=>`<p>${esc(t.time)} ${esc(t.label)} · ${doseText(b,t.qty)}</p>`).join('')}
   ${b.frequency&&b.frequency!==b.times.length?'<p class="rxWarn">Число приёмов изменено относительно распознанной частоты.</p>':''}
   <p>${esc(b.notes)} ${b.important?'⚑ Важно':''}</p>`:'<p>Только справочник, без расписания</p>'}
   <label><input required type="checkbox" id="rxOK${i}"> Сверено с оригиналом</label></section>`
@@ -514,20 +516,69 @@ function local(d=new Date(),zone=tz()){
 }
 let startVoice=null
 function banner(){$('prefs').textContent='⚙ '+tz().replaceAll('_',' ')+' · Вход и настройки'}
+const routineFields={breakfast:'Завтрак',lunch:'Обед',dinner:'Ужин',bed:'Ложусь спать',before:'До еды · минут',after:'После еды · минут'}
+function routineForm(values,inline=false){
+ const inputs=Object.entries(routineFields).map(([k,label])=>`<label>${label}<input class="wide" id="routine-${k}" type="${['before','after'].includes(k)?'number':'time'}" ${['before','after'].includes(k)?'min="1" max="720" placeholder="Не задано"':''} value="${esc(values[k]||'')}"></label>`)
+ return `<section class="rx"><h2>Распорядок дня</h2><small>Для импорта назначений · ${esc(tz())}. Общий для ваших устройств.</small>
+ <div class="fields">${inputs.slice(0,4).join('')}</div>
+ <p>Если в назначении нет точного интервала до или после еды, можно задать его здесь. Оставьте пустым для ручной проверки.</p>
+ <div class="fields">${inputs.slice(4).join('')}</div>
+ <small>Готовые планы не изменятся. Проверьте рассчитанные часы перед сохранением.</small>
+ ${inline?'<button type="button" class="main wide" onclick="applyRoutine(this)">Сохранить и пересчитать черновик</button><small id="routineResult" role="status"></small>':''}</section>`
+}
+async function storeRoutine(){
+ const values=Object.fromEntries(Object.keys(routineFields).map(k=>[k,$('routine-'+k).value]))
+ const data=await medAPI('save-routine',{values})
+ if(boardData)boardData.routine=data
+ if(rxDraft)for(const b of rxDraft)for(const t of b.times)computeClock(t,data)
+ return data
+}
+async function applyRoutine(btn){
+ btn.disabled=true
+ try{
+  await storeRoutine()
+  if($('modal').dataset.rx!=='2')return
+  rxEdit();$('routineBox').open=true;$('routineResult').textContent='Сохранено. Явные и исправленные часы сохранены.'
+ }catch(err){btn.disabled=false;$('routineResult').textContent=err.message}
+}
+function computeClock(t,values){
+ if(!t.anchor||t.manual||(t.time&&!t.calculated))return
+ t.time='';t.calculated=true
+ const base=values[t.anchor]
+ if(!base){t.hint='Укажите время в распорядке или вручную';return}
+ let delta=t.offset
+ if(typeof delta==='string'){
+  if(!values[delta]){t.hint='Интервал '+(delta==='before'?'до':'после')+' еды не задан';return}
+  delta=Number(values[delta])*(delta==='before'?-1:1)
+ }
+ const [h,m]=base.split(':').map(Number),total=h*60+m+delta
+ if(!Number.isInteger(total)||total<0||total>=1440){t.hint='Переход через полночь · проверьте дату и часы вручную';return}
+ t.time=String(Math.floor(total/60)).padStart(2,'0')+':'+String(total%60).padStart(2,'0')
+ t.hint='По распорядку · '+base+(delta?' '+(delta<0?'−':'+')+' '+Math.abs(delta)+' мин':'')
+}
+function manualClock(i,j,el){
+ const t=rxDraft[i].times[j];t.time=el.value;t.manual=true;t.hint='Исправлено вручную'
+ $('clock-'+i+'-'+j).textContent=[t.label,t.hint].filter(Boolean).join(' · ')
+}
+
+
 async function settings(){
+ const routine=await medAPI('routine')
  let a=await api('auth-info'),zones=[...new Set(['UTC',tz(),deviceZone(),...(Intl.supportedValuesOf?.('timeZone')||['Europe/Moscow','Asia/Yekaterinburg','Europe/Berlin'])])]
  show(`<div class="row"><h2>Настройки</h2>${closeBtn}</div>
  ${a.registered?'<p>Логин настроен. На других устройствах используйте пароль или QR.</p>':'<form id="signup"><h2>Вход без QR</h2><input class="wide" name="username" autocomplete="username" minlength="2" maxlength="64" required placeholder="Придумайте логин"><input type="password" class="wide" name="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Пароль · от 12 символов" required><input type="password" class="wide" name="repeat" autocomplete="new-password" placeholder="Повторите пароль" required><button class="main wide">Создать логин и пароль</button><p id="accountError"></p></form>'}
  <h2>Часовой пояс</h2><select class="wide" id="timeZone"><option value="">Авто · ${esc(deviceZone())}</option>${opts(zones,config.zone)}</select><p><small>Время хранится в UTC. Лента и дни анализа пересчитываются для выбранного пояса.</small></p>
+ ${routineForm(routine)}
  <h2>Мои объёмы · мл</h2><div class="fields">${[['glass','Стакан',250],['cup','Чашка',200],['sip','Глоток',15]].map(([k,label,d])=>`<label>${label}<input type="number" min="1" max="3000" id="${k}" value="${config[k]||d}"></label>`).join('')}</div>
  <p><small>Для фраз без точного объёма. Такие значения помечены ≈.</small></p>
- <label><input type="checkbox" id="autoVoice" ${config.autoVoice!==false?'checked':''}> Разбирать речь после остановки</label><p><label><input id="instant" type="checkbox" ${config.instant!==false?'checked':''}> Сохранять ясные голосовые записи сразу с отменой</label></p><p><small>Настройки действуют на этом устройстве.</small></p>
+ <label><input type="checkbox" id="autoVoice" ${config.autoVoice!==false?'checked':''}> Разбирать речь после остановки</label><p><label><input id="instant" type="checkbox" ${config.instant!==false?'checked':''}> Сохранять ясные голосовые записи сразу с отменой</label></p><p><small>Настройки ввода и часового пояса действуют на этом устройстве.</small></p>
  <button class="main wide" onclick="savePrefs()">Применить настройки</button><button class="wide" onclick="logout()">Выйти</button>`)
  if($('signup'))$('signup').onsubmit=async ev=>{ev.preventDefault();let f=ev.target;if(f.password.value!==f.repeat.value)return $('accountError').textContent='Пароли не совпадают';try{await api('register',{name:f.username.value,password:f.password.value});f.reset();f.innerHTML='<p>Готово. Теперь можно входить по логину и паролю.</p>'}catch(e){$('accountError').textContent=e.message}}
 }
 async function savePrefs(){
  let n={}
  for(let k of ['glass','sip','cup']){n[k]=+$(k).value;if(!Number.isInteger(n[k])||n[k]<1||n[k]>3000)return $('error').textContent='Укажите объёмы от 1 до 3000 мл'}
+ try{await storeRoutine()}catch(err){$('error').textContent=err.message;return}
  Object.assign(config,n,{zone:$('timeZone').value,instant:$('instant').checked,autoVoice:$('autoVoice').checked});localStorage.setItem('ritm-config',JSON.stringify(config));$('modal').close();banner();await refresh()
 }
 async function insights(){

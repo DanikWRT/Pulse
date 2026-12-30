@@ -64,6 +64,51 @@ def schedule(q, result, warnings):
             result['notes']=q[:300]
 
 
+def attach_routine(result):
+    """Attach relative times only to clear, daily prescription rows."""
+    q=result['quote'].lower().replace('ё','е')
+    if result['complex'] or result['form'] in t.SPECIAL or any(x['time'] for x in result['times']):return
+    if re.search(r'\b(?:или|либо|кроме|не|по необходимости|ранее|позже|минимум|максимум)\b|\d[:.]\d\d\b',q):return
+    if re.search(r'\b(?:3|три)\s+раза\s+в\s+(?:день|сутки)\b',q) and not re.search('завтрак|обед|ужин|ночь|сном',q):
+        q=re.sub(r'\b(до|после|перед|во время)\s+(?:еды|едой|приема пищи)\b',r'\1 завтрака, обеда, ужина',q)
+    anchors=[('breakfast','завтрак','Завтрак'),('lunch','обед','Обед'),('dinner','ужин','Ужин'),('bed','сном|сна|сон|ночь','Сон')]
+    found=[]
+    previous=0
+    relation=None
+    for m in re.finditer(r'\b(?:завтрак[а-я]*|обед[а-я]*|ужин[а-я]*|сном|сна|сон|ночь)\b',q):
+        key,_,label=next(a for a in anchors if re.fullmatch('(?:'+a[1]+')[а-я]*',m[0]))
+        part=q[previous:m.start()].strip()
+        previous=m.end()
+        shift=re.search(r'\b(за|через)\s+(\d{1,3}|полчаса|час)\s*(мин(?:ут[уы]?)?|ч(?:ас(?:а|ов)?)?)?\.?\s+(до|перед|после)\s*$',part)
+        if shift:
+            direction,n,unit,word=shift.groups()
+            if (direction=='через')!=(word=='после') or (n.isdigit() and not unit):return
+            minutes={'час':60,'полчаса':30}.get(n)
+            if minutes is None:minutes=int(n)*(60 if unit.startswith('ч') else 1)
+            if not 0<minutes<=720:return
+            relation=minutes if word=='после' else -minutes
+        elif re.fullmatch(r'[,;\s]*(?:и\s*)?',part) and found:
+            if key=='bed':return
+        elif re.search(r'\b(?:через|минут\w*|мин|час\w*)\b',part):return
+        elif re.search(r'\bза\s+\S+',part):return
+        elif key=='bed' and re.search(r'\b(?:на|перед|ко)\s*$',part):relation=0
+        elif key=='bed':return
+        elif re.search(r'\bпосле$',part):relation='after'
+        elif re.search(r'\b(?:до|перед)$',part):relation='before'
+        elif re.search(r'\b(?:во время|за|с)$',part):relation=0
+        else:return
+        found.append(dict(anchor=key,offset=relation,label=label))
+    if re.search(r'\b(?:через|минут\w*|мин|час\w*)\b',q[previous:]):return
+    if not found or len({x['anchor'] for x in found})!=len(found):return
+    if result['freq'] not in (0,len(found)) or len(result['times']) not in (0,len(found)):return
+    if not result['times']:result['times']=[dict(time='',qty='') for _ in found]
+    for row,hint in zip(result['times'],found):row.update(hint)
+    result['freq']=len(found)
+    if len(found)==1 and not result['times'][0]['qty'] and result['form']=='таблетка':
+        dose=re.findall(r'(?<![\d.,/])(\d+(?:[.,/]\d+)?|½|¼)\s*таб',q)
+        if len(dose)==1:result['times'][0]['qty']=number(dose[0],1000)
+
+
 def clean(item,kind):
     text=lambda k,n=90:string(item.get(k),n)
     q=text('quote',650)
@@ -103,6 +148,7 @@ def clean(item,kind):
             times=[];warnings.append('Схема не помещается в ежедневный курс. Не переносите её как ежедневную.')
         result.update(notes=notes,times=times,start=exactday(item.get('start'),q),finish=exactday(item.get('finish'),q),days="",freq=freq,complex=complex_plan or len(raw)>12)
         schedule(q,result,warnings)
+        attach_routine(result)
     result['warning']=' '.join(x for x in warnings if x)
     return result
 def extract(a):

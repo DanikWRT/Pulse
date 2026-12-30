@@ -111,9 +111,19 @@ with tempfile.TemporaryDirectory() as temp:
         os.environ['RITM_DATA']=temp
         from rx_import import clean
         def rx(q):return clean(dict(quote=q),'rx')
+        routine=dict(breakfast='08:00',lunch='13:00',dinner='19:00',bed='23:30',after='15')
+        request('treatment',dict(op='save-routine',values=routine))
+        request('treatment',dict(op='save-routine',values=dict(routine,bed='25:00')),400)
+        assert request('treatment',board)['routine']==routine==request('treatment',dict(op='routine'))
+        assert rx('Демо за час до сна')['times'][0]['offset']==-60
+        assert rx('Демо через 20 минут после ужина')['times'][0]['offset']==20
+        assert rx('Демо 3 раза в день до еды')['freq']==3
+        assert not rx('Демо за 15-30 минут до завтрака')['times']
+        fixed=clean(dict(quote='Демо после завтрака в 09:15',times=[dict(time='09:15')]),'rx')
+        assert fixed['times']==[dict(time='09:15',qty='')]
         night=rx('Демо 1/2 таб на ночь 1-3 месяца')
         assert night['duration']==dict(low=1,high=3,unit='months',label='1-3 месяца')
-        assert night['times']==[dict(time='',qty='0.5',label='На ночь')]
+        assert night['times']==[dict(time='',qty='0.5',label='Сон',anchor='bed',offset=0)]
         injection=rx('Демо 2.0 в/м №10')
         assert injection['form']=='Внутримышечно · мл' and injection['count']==10
         assert not any(injection[k] for k in ('mg','freq','days','times'))
@@ -123,6 +133,8 @@ with tempfile.TemporaryDirectory() as temp:
             assert draft['days']==days and draft['freq']==3,draft
             assert [x['qty'] for x in draft['times']]==['1']*3
             assert not any(x['time'] for x in draft['times'])
+            assert [x['anchor'] for x in draft['times']]==['breakfast','lunch','dinner']
+            assert all(x['offset']==('after' if days=='14' else -30) for x in draft['times'])
         assert rx('Демо 1 таб через день 14 дней')['complex']
         assert 'duration' not in clean(dict(quote='Демо на 10 дней'),'pack')
         import gc

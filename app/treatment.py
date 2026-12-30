@@ -26,6 +26,7 @@ def now(tz):return datetime.now(tz).strftime('%Y-%m-%dT%H:%M')
 def init():
     with r.db() as c:
         c.executescript('''
+        create table if not exists routine(id integer primary key check(id=1), body text not null);
         create table if not exists meds(id text primary key,name text,form text,ingredient text,mg text,alias text,active integer default 1);
         create table if not exists courses(id text primary key,med text references meds(id),start text,finish text,tz text,important int,notes text);
         create table if not exists slots(id text primary key,course text references courses(id),day text,at text,original text,qty text,skipped int default 0,unique(course,day,at));
@@ -63,6 +64,23 @@ def course(c,a,tz):
     c.execute('insert into courses values(?,?,?,?,?,?,?)',(plan,mid,start,finish,tz.key,int(bool(a['important'])),str(a.get('notes',''))[:300]))
     c.executemany('insert into slots values(?,?,?,?,?,?,0)',((uid(),plan,str(date.fromisoformat(start)+timedelta(days=i)),t['time'],t['time'],fmt(num(t['qty']))) for i in range(n) for t in times))
     return dict(id=plan)
+def routine(c):
+    row=c.execute('select body from routine where id=1').fetchone()
+    return json.loads(row[0]) if row else {}
+
+def save_routine(c,a):
+    values=a['values']
+    clean={}
+    for key in ('breakfast','lunch','dinner','bed','before','after'):
+        v=values.get(key,'')
+        if v=='':continue
+        if key in ('before','after'):
+            require(isinstance(v,str) and re.fullmatch('[0-9]{1,3}',v) and 1<=int(v)<=720,'Укажите интервал от 1 до 720 минут.')
+            clean[key]=str(int(v))
+        else:clean[key]=timecheck(v)
+    c.execute('insert or replace into routine values(1,?)',(json.dumps(clean),))
+    return clean
+
 def board(c,day,tz):
     day=daycheck(day)
     plans=rows(c,'select * from courses order by start desc')
@@ -80,7 +98,7 @@ def board(c,day,tz):
     totals={}
     for mid,mg,stamp in c.execute("select d.med,case when d.mg='0' then d.qty else d.mg end,json_extract(e.body,'$.at') from doses d join events e on e.id=d.event"):
         if journal.convert(stamp,journal.UTC,tz)[:10]==day:totals[mid]=totals.get(mid,Decimal(0))+Decimal(mg)
-    return dict(meds=meds(c),plans=plans,slots=entries,totals={k:fmt(v) for k,v in totals.items()})
+    return dict(routine=routine(c),meds=meds(c),plans=plans,slots=entries,totals={k:fmt(v) for k,v in totals.items()})
 def record(c,a,tz,precision="точно"):
     mid=a['med'];m=one(c,'select * from meds where id=? and active=1',(mid,))
     qty=num(a['qty']);application=m['form'] in SPECIAL[-2:]
@@ -153,8 +171,10 @@ def diary_csv(c,a,tz):
 
 def perform(c,a,tz):
     op=a['op']
+    if op=='routine':return routine(c)
     if op=='board':return board(c,a['day'],tz)
     c.execute('begin immediate')
+    if op=='save-routine':return save_routine(c,a)
     if op in ('past-preview','past-save'):return retrospective(c,a)
     if op in ('csv-preview','csv-save'):return diary_csv(c,a,tz)
     if op=='med':return inventory(c,a)
