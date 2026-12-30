@@ -69,3 +69,28 @@ def volume(text,prefs):
         if not 1<=ml<=20000:raise ValueError()
         return max(1,round(ml*count*factor)),True
     return None,True
+
+
+def simple_water(text,prefs,stamp):
+    """Match only a single water fact without a time, negation or other action."""
+    line=text.lower().replace('ё','е').strip().rstrip('.!')
+    if len(line)>180 or re.search(r'[?:\n]|\b(?:не|нет|или|буду|хочу|через|вчера|завтра|назад|утром|вечером)\b',line):
+        return None
+    if not re.search(r'\b(?:вод[ауые]|глот(?:ок|ка|ков))\b',line):return None
+    if len(re.findall(r'\b(?:стакан|чаш|бутыл|фляг|термос|глот|круж)',line))>1:return None
+    rest=line
+    for v in prefs.get('vessels',[])[:20]:
+        name=v['name'].lower().replace('ё','е').strip()
+        if re.fullmatch(r'[а-яa-z0-9 -]{1,32}',name):
+            rest=re.sub(r'(?<!\w)'+re.escape(name)+r'(?!\w)',' ',rest)
+    allowed=r'я|сейчас|выпил[аи]?|попил[аи]?|вод[ауые]|примерно|около|пол|половин[ауы]?|четверт[ьи]|треть|одну|одна|один|дв[ае]|три|четыре|пять|полтор[аы]|по|из|мл|л|литр[аы]?|литров|миллилитр(?:а|ов)?|глот(?:ок|ка|ков)|(?:пол)?(?:стакан(?:а|ов)?|чашк[аиу]|кружк[аиу]|бутылк[аиу]|термос[а]?|фляг[аиу]|литра)'
+    rest=re.sub(r'\b(?:'+allowed+r')\b',' ',rest)
+    rest=re.sub(r'(?<=\d)(?:мл|л)\b',' ',rest)
+    if not re.fullmatch(r'[\d.,\s/¼½]*',rest):return None
+    numbers=re.findall(r'\d+(?:[.,/]\d+)?',rest)
+    if len(numbers)>1 and not re.search(r'\b(?:из|по)\b',line):return None
+    if numbers and not re.search(r'(?:мл|литр\w*|л|миллилитр\w*)\b',line) and not re.search(r'\d+\s+(?:стакан|бутыл|чаш|глот|термос|круж)',line):
+        return None
+    ml,estimated=volume(line,prefs)
+    if ml is None or not 1<=ml<=20000:return None
+    return dict(kind='Вода',title=text.strip(),at=stamp,end='',precision='точно',value=ml,estimated=estimated,zone='')

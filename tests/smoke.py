@@ -102,6 +102,12 @@ with tempfile.TemporaryDirectory() as temp:
                 ('половина бутылки спорт',500),('четверть термоса',150),('750 мл',750),('выпил 200 мл из бутылки 2 л',200),
                 ('из бутылки 2 л',None),('два стакана',500),('выпил литр воды',1000),('бутылка дом',2000)]:
             assert volume(phrase,prefs)[0]==want,(phrase,volume(phrase,prefs))
+        from hydration import simple_water
+        for line in ('Не выпил стакан воды','Вчера выпил стакан воды','Выпил воды и поел','Выпил бутылку воды','Выпил 2 стакана воды?'):
+            assert simple_water(line,prefs,event['at']) is None
+        for line,ml in [('Выпил половину бутылки 2 литра воды',1000),('Выпил четверть термоса воды',150),('Выпил 250мл воды',250)]:
+            answer=request('spoken',dict(text=line,prefs=prefs,now=event['at']))
+            assert answer['events'][0]['value']==ml and answer['events'][0]['at']==event['at']
         request('logout',b'',204)
         request('feed',status=401)
         print('HTTP smoke OK')
