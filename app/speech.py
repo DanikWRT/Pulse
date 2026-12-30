@@ -46,6 +46,136 @@ def sound_match(m,line):
             if diffs==[{'а','о'}]:return word
     return None
 
+YES={'да','да верно','верно','подтверждаю','да правильно','да все верно'}
+NO={'нет','неверно','нет не верно','неправильно','нет не надо'}
+
+def prompt(label,choices):
+    return dict(question=label,choices=choices)
+
+def parse_when(line,reference,tz):
+    """Separate the time expression from the dose before parsing any numbers."""
+    line=norm(line).strip(' ,.!')
+    words='ноль один два три четыре пять шесть семь восемь девять десять одиннадцать двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать восемнадцать девятнадцать'.split()
+    numbers={word:i for i,word in enumerate(words)}
+    numbers.update(одну=1,одна=1,две=2,двадцать=20,тридцать=30,сорок=40,пятьдесят=50,шестьдесят=60)
+    pattern='|'.join(numbers)
+    rel=re.search(r'\b(?:(?:(\d{1,4}|'+pattern+r')(?:\s+('+pattern+r'))?\s+)?(минут(?:а|ы|у)?|мин\.?|час(?:а|ов)?|полчаса|четверть часа))\s+назад\b',line)
+    stamp=datetime.fromisoformat(reference)
+    if rel:
+        a,b,unit=rel.groups()
+        amount=int(a) if a and a.isdigit() else numbers.get(a,1)
+        if b:
+            if amount not in (20,30,40,50) or not 1<=numbers[b]<=9:return line,None
+            amount+=numbers[b]
+        if unit in ('полчаса','четверть часа') and a:return line,None
+        minutes=30 if unit=='полчаса' else 15 if unit=='четверть часа' else amount*(60 if unit.startswith('час') else 1)
+        if not 1<=minutes<=1440 or re.search(r'\d[:.,/-]$',line[:rel.start()]):return line,None
+        stamp=(stamp.replace(tzinfo=tz).astimezone(journal.UTC)-timedelta(minutes=minutes)).astimezone(tz).replace(tzinfo=None)
+        line=line[:rel.start()]+' '+line[rel.end():]
+    else:
+        clock=re.search(r'\b(?:в\s+)?([01]?\d|2[0-3]):([0-5]\d)\b',line)
+        if clock:
+            stamp=stamp.replace(hour=int(clock[1]),minute=int(clock[2]))
+            if re.search(r'\bвчера\b',line):stamp-=timedelta(days=1)
+            line=re.sub(r'\b(?:сегодня|вчера)\b',' ',line[:clock.start()]+' '+line[clock.end():])
+    if re.search(r'\b(?:назад|вчера|утром|вечером|позавчера|днем|минут\w*|час(?:а|ов)?)\b|\d:\d',line) or stamp>datetime.fromisoformat(reference):return line,None
+    return norm(line).strip(' ,.!'),stamp.strftime('%Y-%m-%dT%H:%M')
+
+def medicine(c,a,tz,m,match,uncertain,original,answers):
+    text=a['text'];base=a['now']
+    if a.get('matchedMed') and a['matchedMed']!=m['id']:
+        return dict(manual='Карточка изменилась. Ничего не записано. Повторите исходную фразу.')
+    a['matchedMed']=m['id']
+    if m['form'] in SPECIAL:
+        return dict(manual='Не записано. Для этой формы нужна отдельная проверка в Pulse.')
+    if re.search(r'\b(?:не|нет|забыл\w*|планирую|завтра|выпью|пропус\w*|перен\w*|нужно|надо|потом|через|или|после)\b|\?',original):
+        return dict(manual='Не записано. Если приём уже состоялся, скажите название, количество и время одной фразой.')
+    tail=(original[:match.start()]+' '+original[match.end():]).strip(' ,.—-')
+    tail,stamp=parse_when(tail,base,tz)
+    if re.search(r'\d\s*(?:мг|mg|мкг|миллиграм)',tail):
+        return dict(manual='Не записано. Укажите количество единиц препарата, например «принял одну таблетку», без миллиграммов.')
+    if not stamp:
+        while answers:
+            remaining,at=parse_when(answers.pop(0),base,tz)
+            if at and not remaining:
+                stamp=at;break
+        if not stamp:return prompt('Укажите фактическое время приёма, например «14:50», «вчера в 22:00» или «20 минут назад».',[])
+        tail=''
+    if re.search(r'\b(?:вод\w*|съел\w*|болит|также|ещ[её]|и)\b',tail):
+        return dict(manual='Запишите лекарство отдельно от остальных событий.')
+    if any(x in NO for x in answers):return dict(cancel=True)
+    label=m['name']+' · '+m['mg']+' мг · '+m['form']
+    if uncertain:
+        while answers:
+            reply=answers.pop(0)
+            if reply in YES:break
+            if re.fullmatch(r'да,? (?:одну|одна|один|две|два|половину|\d+(?:[.,]\d+)?)',reply):
+                answers.insert(0,reply[2:].strip(' ,'))
+                break
+        else:return prompt('Распознано «'+match[0]+'». Вы имели в виду «'+label+'»?', ['Да','Нет'])
+    tail=re.sub(r'\b(?:я|сегодня|примерно|около)\b',' ',tail)
+    tail=norm(tail).strip(' ,.—-')
+    if m['form']=='таблетка' and tail in ('таблетку','принял таблетку','выпил таблетку','приняла таблетку','выпила таблетку'):
+        tail='одну таблетку'
+    qty=find_quantity(tail,m['form'])
+    pending_time=False
+    def quantity_question():
+        return prompt(label+' · '+stamp.replace('T',' ')+'\nСколько вы фактически приняли? Отправьте число в единицах «'+m['form']+'».',
+                      ['0,5','1','2'] if m['form']=='таблетка' else [])
+    while answers:
+        reply=answers[0]
+        if 'назад' in reply or ':' in reply and (not qty or pending_time):
+            answers.pop(0)
+            rest,when=parse_when(reply,base,tz)
+            if not when:
+                pending_time=True;continue
+            stamp=when;pending_time=False
+            if rest:qty=find_quantity(rest,m['form'])
+        elif not qty:
+            answers.pop(0)
+            qty=find_quantity(reply,m['form'])
+            if not qty and re.fullmatch(r'\d{1,3}(?:[.,]\d{1,4})?',reply) and float(reply.replace(',','.'))>0:
+                qty=reply.replace(',','.')
+        else:break
+    if pending_time:return prompt('Уточните время приёма, например «20 минут назад».',[])
+    if not qty:return quantity_question()
+    slots=[];has_plan=False
+    for p in rows(c,'select * from courses where med=?',(m['id'],)):
+        z=journal.zone(p['tz']);day=journal.convert(stamp,tz,z)[:10]
+        if p['start']<=day<=p['finish']:
+            has_plan=True
+            slots+=rows(c,'''select s.* from slots s left join doses d on d.slot=s.id
+                where s.day=? and s.course=? and d.event is null and not s.skipped order by at''',(day,p['id']))
+    if has_plan and not slots:return dict(manual='Все приёмы за эту дату закрыты. Дополнительную дозу не записываю.')
+    if c.execute("select 1 from doses d join events e on e.id=d.event where d.med=? and abs((julianday(json_extract(e.body,'$.at'))-julianday(?))*1440)<15",(m['id'],journal.convert(stamp,tz,journal.UTC)+'Z')).fetchone():
+        return dict(manual='Уже есть отметка этого препарата в пределах 15 минут от указанного времени. Повторно не записано. /meds — посмотреть отметки.')
+    choice=None
+    if slots:
+        guard=[s['id']+s['at'] for s in slots]
+        if a.get('offered') and a['offered']!=guard:
+            return dict(manual='Расписание изменилось. Ничего не записано. Отправьте исходное сообщение заново.')
+        if len(slots)>1:
+            a['offered']=guard
+            times=[s['at'] for s in slots]
+            while answers:
+                raw=answers.pop(0)
+                v=re.sub(r'^(?:в|на)\s+','',raw)
+                if v in times:choice=slots[times.index(v)];break
+                idx={'первый':1,'первое':1,'один':1,'второй':2,'второе':2,'два':2,'третий':3,'третье':3,'три':3}.get(v,int(v) if v.isdecimal() and len(v)<=2 else 0)
+                if 1<=idx<=len(slots):choice=slots[idx-1];break
+            if not choice:
+                return prompt(label+' · '+qty+' × '+m['form']+'\nФактическое время · '+stamp.replace('T',' ')+
+                              '\nКакую отметку в расписании закрыть? Выберите время или номер. Фактическое время сохранится.\n'+
+                              ' · '.join(str(i+1)+' — '+v for i,v in enumerate(times)),times)
+        else:choice=slots[0]
+    mismatch=choice and num(choice['qty'])!=num(qty)
+    if mismatch or m['form'] in ('капля','мл','пакетик') or (m['form']!='таблетка' and num(qty)%1) or num(qty)>3:
+        if not answers or answers[-1] not in YES:
+            prefix='В расписании '+choice['qty']+' × '+m['form']+'. ' if mismatch else ''
+            return prompt(prefix+'Записать фактический приём '+label+' · '+qty+' × '+m['form']+' в '+stamp.replace('T',' ')+'?', ['Да','Нет'])
+    return dict(dose=dict(med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
+
+
 def route(c,a,tz):
     text=clean(a['text'],4000)
     stamp=a['now'];datetime.strptime(stamp,'%Y-%m-%dT%H:%M')
@@ -64,50 +194,7 @@ def route(c,a,tz):
     if len(matches)>1:return dict(manual='Распознано несколько препаратов. Отметьте каждый отдельно в плане.')
     if matches:
         m,match=matches[0]
-        if m['form'] in SPECIAL:return dict(manual='Проверьте форму и количество в плане лечения. Автоматическая отметка отключена для этой формы.')
-        if re.search(r'\b(?:не|нет|забыл\w*|планирую|завтра|вчера|выпью|пропус\w*|перен\w*|нужно|надо|утром|вечером|потом|через|или|после|назад)\b|\d:\d|\?',original):
-            return dict(manual='Не отмечаю приём автоматически. Выберите дату и действие в плане.')
-        tail=(original[:match.start()]+' '+original[match.end():]).strip(' ,.—-')
-        if re.search(r'\d\s*(?:мг|mg|мкг|миллиграм)',tail):
-            return dict(manual='Проверьте дозировку и количество в карточке препарата.')
-        if re.search(r'[/]|(?:\d+\s*(?:и|или|до)\s*\d+)',tail.replace('1/2','').replace('1/4','')):
-            return dict(manual='Проверьте количество в плане.')
-        if re.search(r'\b(?:вод\w*|съел\w*|болит|также|ещ[её]|и)\b',tail):return dict(manual='Запишите лекарство отдельно от остальных событий.')
-        if uncertain:
-            if not answers:
-                return question('Распознано «'+match[0]+'». Вы имели в виду «'+m['name']+'» ('+m['mg']+' мг, '+m['form']+')? Скажите «да» или «нет».')
-            if norm(answers.pop(0)).strip(' .!') not in ('да','да верно','верно','подтверждаю','да правильно'):
-                return dict(cancel=True)
-        if m['form']=='таблетка':
-            tail=re.sub(r'\b(принял[а]?|выпил[а]?)\s+таблетку\b',r'\1 одну таблетку',tail)
-        qty=find_quantity(tail,m['form'])
-        if not qty and answers:
-            qty=find_quantity(answers[0],m['form']);answers=answers[1:]
-        if not qty:
-            if '\n' in text or m['form'] in ('капля','мл','пакетик'):return dict(manual='Укажите количество вручную в плане лечения.')
-            return question(m['name']+' · Сколько единиц вы уже приняли? Назовите количество, например «одну» или «половину».')
-        if m['form']!='таблетка' and float(qty)%1:return dict(manual='Дробное количество для этой формы требует ручной проверки.')
-        slots=[];has_plan=False
-        for p in rows(c,'select * from courses where med=?',(m['id'],)):
-            z=journal.zone(p['tz']);day=journal.convert(stamp,tz,z)[:10]
-            if p['start']<=day<=p['finish']:
-                has_plan=True
-                slots+=rows(c,'''select s.* from slots s left join doses d on d.slot=s.id
-                where s.day=? and s.course=? and d.event is null and not s.skipped order by at''',(day,p['id']))
-        if has_plan and not slots:return dict(manual='Все приёмы за день уже закрыты. Новую дозу не добавляю.')
-        choice=None
-        if slots:
-            if len(slots)>1:
-                if not answers:return question('К какому времени плана относится приём? Назовите номер. '+' · '.join(str(i+1)+' — '+s['at'] for i,s in enumerate(slots)))
-                t=norm(answers[-1]).strip(' .!')
-                idx={'первый':1,'первое':1,'один':1,'второй':2,'второе':2,'два':2,'третий':3,'третье':3,'три':3}.get(t,int(t) if t.isdecimal() else 0)
-                if not 1<=idx<=len(slots):return dict(manual='Выберите время вручную.')
-                choice=slots[idx-1]
-            else:choice=slots[0]
-            if num(choice['qty'])!=num(qty):return dict(manual='Количество отличается от плана. Укажите фактическое количество в карточке приёма.')
-        if c.execute("select 1 from doses d join events e on e.id=d.event where d.med=? and abs((julianday(json_extract(e.body,'$.at'))-julianday(?))*1440)<15",(m['id'],journal.convert(stamp,tz,journal.UTC)+'Z')).fetchone():
-            return dict(manual='За последние 15 минут уже есть похожая отметка. Проверьте ленту.')
-        return dict(dose=dict(med=m['id'],slot=choice['id'] if choice else None,qty=qty,at=stamp,source=a['source'],spoken=True,text=text))
+        return medicine(c,a,tz,m,match,uncertain,original,[norm(x).strip(' .!,') for x in answers])
     if re.search(r'\b(?:укол\w*|внутривенн\w*|внутримышечн\w*|мазь|крем|таблет\w*|капсул\w*|лекарств\w*|препарат\w*|мг|пилюл\w*)\b',original):
         return dict(manual='Не нашёл препарат в этой фразе. Проверьте распознанное название или выберите препарат в справочнике.')
     result=r.parse(text,a.get('pic',''),stamp,a.get('prefs',{}),interactive=True)

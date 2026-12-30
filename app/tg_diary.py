@@ -121,8 +121,9 @@ def prepare(bot,cfg,c,msg):
         if any(not e['at'] for e in events):result=dict(question='Когда это было?')
         elif any(e['kind']=='Вода' and e['value'] is None for e in events):result=dict(question='Сколько воды вы выпили?')
     if result.get('question'):
-        if not data['pic'] and data['text'].count('\n')>=3:
+        if not data['pic'] and data['text'].count('\n')>=(12 if 'choices' in result else 3):
             return dict(reply='Не удалось уточнить запись. Отправьте её заново одной фразой.',clear=True)
+        data['buttons']=result.get('choices',[])
         return dict(reply=result['question']+'\nОтветьте текстом или голосом. /cancel — отменить.',pending=data)
     return dict(data=data,result=result,clear=True)
 
@@ -138,7 +139,7 @@ def save(c,session,mid,prepared):
         if 'dose' in result:
             dose=result['dose']
             title=t.record(c,dose,tz)['title']
-            lines=[data['now'].replace('T',' ')+' · '+title]
+            lines=[dose['at'].replace('T',' ')+' · '+title]
         else:
             data.update(mode='голос + LLM' if data.get('voice') else 'LLM',events=result['events'])
             r.save_events(c,data,tz)
@@ -185,6 +186,13 @@ def process(bot,cfg):
                 if source:bot.changed(cfg)
         extra={}
         if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
+        elif reply and not source:
+            pending=c.execute('select body from tg_question where session=? and expires>?',(session,time.time())).fetchone()
+            if pending:
+                buttons=json.loads(pending[0]).get('buttons',[])
+                if buttons:
+                    extra=dict(reply_markup=dict(keyboard=[[dict(text=x) for x in buttons[i:i+3]] for i in range(0,len(buttons),3)],
+                                                resize_keyboard=True,one_time_keyboard=True))
         if not members.active(bot.load(),cfg):return False
         bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=reply,
                  reply_parameters=dict(message_id=mid,allow_sending_without_reply=True),**extra)

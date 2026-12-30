@@ -227,6 +227,27 @@ def check(temp,guest_browser):
             web('feed',status=401)
             assert len(other('feed'))==1
         assert '780 мл' in guest(alice,'/water',9)['text']
+        with closing(members.database(bob)) as c,c:
+            demo=t.inventory(c,dict(name='Демотрин',form='таблетка',ingredient='Макет',alias='',mg='100'))['id']
+            t.course(c,dict(med=demo,start='2026-01-01',finish='2026-01-01',important=False,
+                            times=[dict(time='09:00',qty='1'),dict(time='15:00',qty='1'),dict(time='19:00',qty='1')]),journal.zone('Europe/Moscow'))
+        assert 'Демотрин' in guest(bob,'Я принял дематрин двадцать минут назад.',40)['text']
+        now=now.replace(minute=37)
+        qty_prompt=guest(bob,'Да',41)
+        assert 'Сколько' in qty_prompt['text'] and 'keyboard' in qty_prompt['reply_markup']
+        selection=guest(bob,'1',42)
+        assert '15:15' in selection['text'] and 'расписании' in selection['text']
+        receipt=guest(bob,'15:00',43)
+        assert '15:15' in receipt['text'] and 'Записано' in receipt['text'],receipt
+        with closing(members.database(bob)) as c:
+            slots=t.board(c,'2026-01-01',journal.zone('Europe/Moscow'))['slots']
+            assert slots[1]['logged']=='2026-01-01T15:15'
+            assert not slots[0]['event'] and not slots[2]['event']
+        assert 'Повторно не записано' in guest(bob,'Принял таблетку Демотрин 20 минут назад',44)['text']
+        assert 'расписании' in guest(bob,'Принял таблетку Демотрин',45)['text']
+        assert '/cancel' in guest(bob,'не понял',46)['text']
+        assert 'сброшено' in guest(bob,'/cancel',47)['text']
+        print('Telegram medicine dialog OK')
         print('Telegram web login and two-way sync OK')
 
         bot.settings(dict(op='disconnect'))

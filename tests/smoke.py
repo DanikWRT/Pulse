@@ -156,6 +156,11 @@ with tempfile.TemporaryDirectory() as temp:
         assert spoken_test(typo+'\nДа.')['dose']['med']==variant
         assert spoken_test(typo+'\nНет')['cancel']
         assert 'manual' in spoken_test('Не принял таблетку дематрин')
+        assert spoken_test('дематрин\nда\n1')['dose']['qty']=='1'
+        assert spoken_test('таблетку демотрин\nдвадцать минут назад\nодну')['dose']['at']=='2026-01-02T09:40'
+        assert spoken_test('принял таблетку демотрин 20 минут назад')['dose']['at']=='2026-01-02T09:40'
+        assert spoken_test('принял таблетку демотрин в 09:11')['dose']['at']=='2026-01-02T09:11'
+        assert spoken_test('принял таблетку демотрин 11 часов назад')['dose']['at']=='2026-01-01T23:00'
         import telegram_checks
         def guest_browser():
             browser=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
