@@ -1,0 +1,190 @@
+"""Ordered inbox for the paired owner. Media and model calls never hold the bot lock."""
+import base64, json, re, secrets, subprocess, threading, time, urllib.request
+from contextlib import closing
+from datetime import datetime
+import journal
+import ritm as r
+import speech
+import treatment as t
+
+wake=threading.Event()
+HELP=('Отправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
+      'Одно фото — одна запись. Пример: «Выпил 250 мл воды». '
+      'На вопрос можно ответить голосом или текстом в течение 15 минут.\n'
+      '/cancel — сбросить уточнение\n/new — начать новую запись\n/help — подсказка. '
+      'Для отмены записи нажмите кнопку под ответом.')
+
+def init(c):
+    c.executescript('''
+    create table if not exists tg_inbox(
+      session text,mid integer,payload text,source text,answer text,done integer default 0,
+      primary key(session,mid));
+    create table if not exists tg_question(session text primary key,expires real,body text);
+    ''')
+
+def clear(c):
+    c.execute('delete from tg_inbox')
+    c.execute('delete from tg_question')
+
+def enqueue(cfg,msg):
+    chat=msg.get('chat',{})
+    if not cfg.get('chat') or chat.get('type')!='private' or chat.get('id')!=cfg['chat'] or msg.get('from',{}).get('id')!=cfg['chat']:return
+    if msg.get('date',0)<int(cfg['since']) or not msg.get('message_id'):return
+    data={k:msg[k] for k in ('date','text','caption','voice','photo','document') if k in msg}
+    if not any(k in data for k in ('text','voice','photo','document')):return
+    with closing(r.db()) as c,c:
+        c.execute('insert or ignore into tg_inbox(session,mid,payload) values(?,?,?)',
+                  (cfg['session'],msg['message_id'],json.dumps(data)))
+    wake.set()
+
+def fetch(bot,cfg,media):
+    limit=5_000_000
+    t.require(media.get('file_size',0)<=limit,'Файл больше 5 МБ. Отправьте меньший файл.')
+    info=bot.call(cfg,'getFile',file_id=media['file_id'])
+    path=info['file_path']
+    r.check(re.fullmatch(r'[a-zA-Z0-9_./-]+',path) and '..' not in path)
+    with urllib.request.urlopen('https://api.telegram.org/file/bot'+cfg['token']+'/'+path,timeout=25) as f:
+        data=f.read(limit+1)
+    t.require(0<len(data)<=limit,'Не удалось загрузить файл до 5 МБ.')
+    return data
+
+def decode_voice(raw):
+    t.require(raw.startswith(b'OggS'),'Отправьте голосовое сообщение Telegram.')
+    pcm=subprocess.run(['ffmpeg','-nostdin','-v','error','-protocol_whitelist','pipe','-f','ogg',
+        '-i','pipe:0','-vn','-t','181','-ar','16000','-ac','1','-f','s16le','pipe:1'],
+        input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20,check=True).stdout
+    t.require(0<len(pcm)<=180*32000,'Запишите голосовое до 3 минут.')
+    text=r.transcribe(pcm).decode().strip()
+    t.require(text,'Не расслышал. Повторите голосом или напишите текст.')
+    return text
+
+def picture(bot,cfg,msg):
+    if 'photo' in msg:
+        choices=[v for v in msg['photo'] if max(v['width'],v['height'])<=1600]
+        media=max(choices,key=lambda p:p['width']*p['height']) if choices else msg['photo'][0]
+    else:media=msg['document']
+    raw=fetch(bot,cfg,media)
+    t.require(raw.startswith(b'\xff\xd8') and raw.endswith(b'\xff\xd9') and len(raw)<=4200000,
+              'Отправьте изображение как обычное фото Telegram.')
+    return 'data:image/jpeg;base64,'+base64.b64encode(raw).decode()
+
+def prepare(bot,cfg,c,msg):
+    text=(msg.get('text') or msg.get('caption') or '').strip()
+    command=text.split(' ',1)[0].split('@')[0].lower()
+    if command in ('/help','/start'):return dict(reply=HELP)
+    if command in ('/cancel','/new') or text.lower() in ('отмена','отменить'):
+        return dict(reply='Уточнение сброшено. Можно отправить новую запись.',clear=True)
+    if text.startswith('/'):return dict(reply=HELP)
+    photo='photo' in msg or 'document' in msg
+    if 'voice' in msg:
+        t.require(msg['voice'].get('duration',0)<=180,'Запишите голосовое до 3 минут.')
+        text=decode_voice(fetch(bot,cfg,msg['voice']))
+    if text.lower().strip(' .!') in ('отмена','отменить'):return dict(reply='Отменено.',clear=True)
+    pending=c.execute('select body from tg_question where session=? and expires>?',(cfg['session'],time.time())).fetchone()
+    if pending and not photo:
+        data=json.loads(pending[0])
+        data['text']+='\n'+text.replace('\n',' ')
+    else:
+        z=cfg.get('zone','UTC')
+        stamp=datetime.fromtimestamp(msg['date'],journal.zone(z)).strftime('%Y-%m-%dT%H:%M')
+        pic=picture(bot,cfg,msg) if photo else ''
+        data=dict(text=text.replace('\n',' ') or 'Запиши, что видно на фото. Если это еда, опиши блюдо.',
+                  source=t.uid(),now=stamp,zone=z,pic=pic,prefs=cfg.get('prefs',{}))
+    if 'voice' in msg:data['voice']=True
+    t.require(len(data['text'])<=4000,'Слишком длинная запись. Разделите её на части.')
+    tz=journal.zone(data['zone'])
+    if data['pic']:
+        parsed=r.parse(data['text'],data['pic'],data['now'],data['prefs'],interactive=True)
+        result=parsed if isinstance(parsed,dict) else dict(events=parsed)
+    else:result=speech.route(c,data,tz)
+    if result.get('cancel'):return dict(reply='Отменено.',clear=True)
+    if result.get('manual'):return dict(reply=result['manual'],clear=True)
+    if result.get('events'):
+        events=result['events']
+        if any(e['kind']=='Лекарство' for e in events):
+            return dict(reply='Для препаратов откройте план лечения в Pulse. По фото приём не отмечаю.',clear=True)
+        if any(not e['at'] for e in events):result=dict(question='Когда это было?')
+        elif any(e['kind']=='Вода' and e['value'] is None for e in events):result=dict(question='Сколько воды вы выпили?')
+    if result.get('question'):
+        if not data['pic'] and data['text'].count('\n')>=3:
+            return dict(reply='Не удалось уточнить запись. Отправьте её заново одной фразой.',clear=True)
+        return dict(reply=result['question']+'\nОтветьте текстом или голосом. /cancel — отменить.',pending=data)
+    return dict(data=data,result=result,clear=True)
+
+def save(c,session,mid,prepared):
+    if prepared.get('clear'):c.execute('delete from tg_question where session=?',(session,))
+    if 'pending' in prepared:
+        c.execute('insert or replace into tg_question values(?,?,?)',(session,time.time()+900,json.dumps(prepared['pending'],ensure_ascii=False)))
+    source=None
+    answer=prepared.get('reply')
+    if 'data' in prepared:
+        data=prepared['data'];result=prepared['result'];source=data['source']
+        tz=journal.zone(data['zone'])
+        if 'dose' in result:
+            dose=result['dose']
+            title=t.record(c,dose,tz)['title']
+            lines=[data['now'].replace('T',' ')+' · '+title]
+        else:
+            data.update(mode='голос + LLM' if data.get('voice') else 'LLM',events=result['events'])
+            r.save_events(c,data,tz)
+            lines=[]
+            for e in data['events']:
+                value=e['value']
+                unit={'Вода':' мл','Симптом':'/10','Самочувствие':'/5','Пробуждение':'/5'}.get(e['kind'],'')
+                amount='' if value is None else ' · '+('≈ ' if e.get('estimated') else '')+str(value)+unit
+                lines.append(e['at'].replace('T',' ')+(' → '+e['end'].replace('T',' ') if e['end'] else '')+
+                             ' · '+e['kind']+' · '+e['title']+amount)
+        answer='✅ Записано · '+str(len(lines))+' · '+data['zone']+'\n'+'\n'.join(lines)
+    c.execute('update tg_inbox set source=?,answer=?,payload=null where session=? and mid=?',(source,answer[:3500],session,mid))
+
+def undo(c,session,source):
+    c.execute('begin immediate')
+    row=c.execute('select mid from tg_inbox where source=? and session=?',(source,session)).fetchone()
+    if not row:return 'Запись уже отменена или недоступна'
+    t.require(not c.execute('select 1 from events where source=? and edited is not null',(source,)).fetchone(),
+              'Запись изменена. Проверьте её в Pulse.')
+    c.execute('delete from events where source=?',(source,))
+    c.execute('delete from sources where id=?',(source,))
+    c.execute('update tg_inbox set source=null,done=1,answer=null where session=? and mid=?',(session,row[0]))
+    return 'Запись отменена'
+
+def process(bot,cfg):
+    session=cfg['session']
+    with closing(r.db()) as c:
+        row=c.execute('select mid,payload,answer,source from tg_inbox where session=? and done=0 order by mid limit 1',(session,)).fetchone()
+        if not row:return False
+        mid,payload,reply,source=row
+        if not reply:
+            try:prepared=prepare(bot,cfg,c,json.loads(payload))
+            except t.Invalid as err:prepared=dict(reply=str(err))
+            except Exception:prepared=dict(reply='Не удалось разобрать сообщение. Ничего не записано. Попробуйте ещё раз.')
+            with bot.lock:
+                if bot.load().get('session')!=session:return False
+                try:
+                    with c:
+                        c.execute('begin immediate')
+                        save(c,session,mid,prepared)
+                except Exception:
+                    with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
+                reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
+                if source:bot.revision=secrets.token_hex(8)
+        extra={}
+        if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
+        if bot.load().get('session')!=session:return False
+        bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=reply,
+                 reply_parameters=dict(message_id=mid,allow_sending_without_reply=True),**extra)
+        with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
+        return True
+
+def worker():
+    import telegram_bot as bot
+    while True:
+        try:
+            cfg=bot.load()
+            if cfg.get('chat') and process(bot,cfg):continue
+            if cfg.get('chat'):
+                with closing(r.db()) as c,c:
+                    if c.execute('select 1 from tg_question where expires<=?',(time.time(),)).fetchone():
+                        c.execute('delete from tg_question where expires<=?',(time.time(),))
+            wake.wait(60);wake.clear()
+        except Exception:time.sleep(10)

@@ -21,7 +21,7 @@ class Portal(r.Handler):
             if accounts.route(self,post) is not True:return
             self.tz=journal.zone(self.headers.get('X-Zone','UTC'))
             if p=='/telegram' and post:
-                n=int(self.headers.get('Content-Length',0));r.check(0<n<2048)
+                n=int(self.headers.get('Content-Length',0));r.check(0<n<16384)
                 try:return self.reply(telegram_bot.settings(json.loads(self.rfile.read(n))))
                 except (treatment.Invalid,telegram_bot.Failed) as ex:return self.reply(dict(error=str(ex)),400)
             if p in ('/rx-read','/rx-save') and post:

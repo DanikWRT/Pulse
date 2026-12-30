@@ -82,6 +82,15 @@ def parse(text,pic,now,prefs,interactive=False):
         if e.get('kind')!='Симптом':e.pop('symptom',None)
         if e.get('kind')=='Еда' and pic and 'по фото' not in e['title'].lower():e['title']='По фото, предположительно · '+e['title']
     return [validate(journal.enrich(e,text,now,prefs,len(raw)==1)) for e in raw]
+def save_events(c,a,tz):
+    check(a['mode'] in ['ручной','LLM','голос + LLM'] and 0<len(a['events'])<=30)
+    uid=str(uuid.UUID(a['source']))
+    if c.execute('insert or ignore into sources values(?,?,?,?,?,?,?)',
+                 (uid,a['text'],a.get('pic',''),journal.convert(a['now'],tz,journal.UTC)+'Z',
+                  datetime.now(journal.UTC).isoformat(),a['mode'],model if 'LLM' in a['mode'] else '')).rowcount:
+        for e in a['events']:
+            c.execute('insert into events values(?,?,?,null)',(str(uuid.uuid4()),uid,journal.encode(validate(e),tz)))
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def reply(self,obj,status=200):
@@ -135,11 +144,7 @@ class Handler(BaseHTTPRequestHandler):
                         print('parse:',type(ex).__name__,getattr(ex,'code',''),flush=True)
                         return self.reply(dict(error='Не удалось получить корректный ответ модели. Повторите или сохраните заметку.'),422)
                 if path=='/save':
-                    check(a['mode'] in ['ручной','LLM','голос + LLM'] and 0<len(a['events'])<=30)
-                    uid=str(uuid.UUID(a['source']))
-                    with db() as c:
-                        if c.execute('insert or ignore into sources values(?,?,?,?,?,?,?)',(uid,t,pic,journal.convert(now,self.tz,journal.UTC)+'Z',datetime.now(journal.UTC).isoformat(),a['mode'],model if 'LLM' in a['mode'] else '')).rowcount:
-                            for e in a['events']:c.execute('insert into events values(?,?,?,null)',(str(uuid.uuid4()),uid,journal.encode(validate(e),self.tz)))
+                    with db() as c:save_events(c,a,self.tz)
                     return self.reply({})
             self.reply({},404)
         except Exception as ex:self.reply(dict(error='Проверьте поля записи' if isinstance(ex,(ValueError,TypeError,KeyError)) else 'Сервис недоступен'),400)

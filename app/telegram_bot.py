@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from contextlib import closing
 import ritm as r
 import treatment as t
-import journal
+import journal,tg_diary
 
 path=r.data/'telegram.json'
 lock=threading.RLock()
@@ -34,6 +34,7 @@ def call(cfg,method,**payload):
 
 def init():
     with closing(r.db()) as c,c:
+        tg_diary.init(c)
         c.execute('''create table if not exists tg_sent(
         code text primary key,slot text unique,stamp text,msg integer,session text)''')
 
@@ -56,7 +57,9 @@ def settings(a):
             health=''
         if op=='disconnect':
             path.unlink(missing_ok=True)
-            with closing(r.db()) as c,c:c.execute('delete from tg_sent')
+            with closing(r.db()) as c,c:
+                c.execute('delete from tg_sent')
+                tg_diary.clear(c)
             health=''
             return {}
         if op in ('setup','link'):
@@ -64,6 +67,14 @@ def settings(a):
             current.update(link=secrets.token_urlsafe(24),expires=time.time()+600,pending=None)
             store(current)
             wake.set()
+        if op in ('approve','preferences'):
+            zone=journal.zone(a.get('zone','UTC')).key
+            prefs=a.get('prefs',{})
+            t.require(isinstance(prefs,dict) and len(prefs.get('vessels',[]))<=20)
+            current.update(zone=zone,prefs=prefs)
+            if op=='preferences':
+                t.require(current.get('chat'))
+                store(current)
         if op=='approve':
             pending=current.get('pending')
             t.require(pending and pending['id']==a.get('id') and current['expires']>time.time(),'Ссылка устарела. Создайте новую.')
@@ -74,7 +85,7 @@ def settings(a):
             t.require(current.get('chat'))
             call(current,'sendMessage',chat_id=current['chat'],text='Pulse · проверка связи. Уведомления подключены.')
         active=current.get('expires',0)>time.time()
-        return dict(bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
+        return dict(zone=current.get("zone","UTC"),bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
                     pending=current.get('pending') if active else None,
                     link=current.get('link') if active else None)
 
@@ -113,6 +124,12 @@ def action(cfg,q):
     if not cfg.get('chat') or chat.get('type')!='private' or chat.get('id')!=cfg['chat'] or q['from']['id']!=cfg['chat']:
         return 'Нет доступа'
     code,_,op=q.get('data','').partition(':')
+    if code=='undo':
+        with closing(r.db()) as c,c:result=tg_diary.undo(c,cfg['session'],op)
+        revision=secrets.token_hex(8)
+        try:call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=result,reply_markup=dict(inline_keyboard=[]))
+        except Failed:pass
+        return result
     with closing(r.db()) as c,c:
         c.execute('begin immediate')
         rows=t.rows(c,'select * from tg_sent where code=? and msg=? and session=?',(code,msg.get('message_id'),cfg['session']))
@@ -151,6 +168,7 @@ def handle(cfg,update):
         cfg.update(link='',pending=dict(id=chat['id'],name=msg['from'].get('first_name','')[:64]))
         store(cfg)
         call(cfg,'sendMessage',chat_id=chat['id'],text='Вернитесь в Pulse и подтвердите подключение этого чата.')
+    elif msg:tg_diary.enqueue(cfg,msg)
     if 'callback_query' in update:
         q=update['callback_query']
         try:answer=action(cfg,q)
@@ -212,4 +230,5 @@ def worker():
 
 def start():
     init()
+    threading.Thread(target=tg_diary.worker,daemon=True,name='pulse-inbox').start()
     threading.Thread(target=worker,daemon=True,name='pulse-telegram').start()

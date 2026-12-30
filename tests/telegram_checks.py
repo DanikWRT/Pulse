@@ -57,6 +57,49 @@ def check(temp):
             now=now.replace(minute=30)
             bot.sync(cfg)
             assert len(t.rows(c,'select * from tg_sent'))==1
+        import tg_diary as diary
+        bot.settings(dict(op='preferences',zone='Europe/Moscow',prefs=dict(glass=320)))
+        cfg=bot.load()
+        def send(mid,**payload):
+            user=payload.pop('user',43)
+            msg=dict(chat=dict(type='private',id=user),date=int(now.timestamp()),message_id=mid,**payload)
+            msg['from']=dict(id=user)
+            bot.handle(cfg,dict(message=msg))
+            return diary.process(bot,cfg)
+        assert not send(100,text='Выпил стакан воды',user=77)
+        assert send(101,text='Выпил стакан воды')
+        reply=log[-1][1]
+        assert '320 мл' in reply['text'] and '15:30' in reply['text'],reply
+        assert not send(101,text='Выпил стакан воды')
+        undo=reply['reply_markup']['inline_keyboard'][0][0]['callback_data']
+        q=dict(data=undo,message=dict(chat=msg['chat'],message_id=201))
+        q['from']=dict(id=43)
+        assert bot.action(cfg,q)=='Запись отменена'
+        assert 'недоступна' in bot.action(cfg,q)
+        def mock_parse(text,pic,stamp,prefs,interactive):
+            assert interactive
+            if pic:
+                return [dict(kind='Еда',title='По фото, предположительно · завтрак',at=stamp,end='',precision='точно',value=None,zone='')]
+            if '\n' not in text:return dict(question='Где болит?')
+            return [dict(kind='Симптом',title='Боль',at=stamp,end='',precision='точно',value=3,zone='Спина')]
+        with patch.object(r,'parse',mock_parse),patch.object(diary,'fetch',return_value=b'\xff\xd8test\xff\xd9'):
+            assert send(102,text='Болит')
+            assert 'Где болит?' in log[-1][1]['text']
+            now=now.replace(minute=35)
+            with patch.object(diary,'decode_voice',return_value='Спина'):
+                assert send(103,voice=dict(file_id='fake',duration=2))
+                assert '15:30' in log[-1][1]['text']
+            assert send(104,photo=[dict(file_id='fake',width=500,height=500)],caption='Завтрак')
+            assert 'завтрак' in log[-1][1]['text']
+            assert send(105,text='Болит')
+            assert send(106,text='/cancel')
+            with closing(r.db()) as c:
+                assert not c.execute('select * from tg_question').fetchone()
+                assert c.execute("select length(photo) from sources where text='Завтрак'").fetchone()[0]>0
+                assert not c.execute('select 1 from tg_inbox where done=0').fetchone()
+        assert send(107,text='/help') and '/cancel' in log[-1][1]['text']
+        print('Telegram diary OK')
+
         bot.settings(dict(op='disconnect'))
         assert not bot.path.exists()
     print('Telegram simulation OK')
