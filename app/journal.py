@@ -84,6 +84,7 @@ def discover(events,until,rank,meds=None):
         if k=='Симптом' and (v is not None or state in ('есть','нет')):
             if v is None:v=int(state=='есть')
             name=(e.get('symptom') or e['zone'] or e['title']).strip().casefold()
+            if e.get('zone') and e['zone'].casefold() not in name:name+=' · '+e['zone'].casefold()
             outcomes[name][d]=max(outcomes[name].get(d,0),v)
         if k in ('Самочувствие','Пробуждение') and v:
             factors[k+' /5'][d]=v

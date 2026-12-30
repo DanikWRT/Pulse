@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ритм · Вход</title>
-<style>body{font:16px/1.5 system-ui;background:#edf4ef;color:#143e35;margin:7vh auto;padding:18px;max-width:420px}main{background:white;border-radius:26px;padding:24px}button,input,label[for]{display:block;padding:13px;width:100%;margin:8px 0;border-radius:12px;border:0;background:#edf4ef;font:inherit;box-sizing:border-box;color:inherit}button,label[for]{cursor:pointer;text-align:center;font-weight:600}button{background:#176859;color:white}h1{margin:0}input[type=checkbox]{display:inline;width:auto}small{color:#54786a}#err{color:#aa3e22}summary{cursor:pointer}</style>
-<main><h1>Ритм</h1><small>Личный дневник</small>
+<style>body{font:16px/1.5 system-ui;background:#edf4ef;color:#143e35;margin:0 auto;padding:18px;max-width:420px}main{background:white;border-radius:26px;padding:24px}button,input,label[for]{display:block;padding:13px;width:100%;margin:8px 0;border-radius:12px;border:0;background:#edf4ef;font:inherit;box-sizing:border-box;color:inherit}button,label[for]{cursor:pointer;text-align:center;font-weight:600}button{background:#176859;color:white}h1{margin:0}input[type=checkbox]{display:inline;width:auto}small{color:#54786a}#err{color:#aa3e22}summary{cursor:pointer}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:5vh}header strong{font-size:26px}header button{width:auto;padding:9px 22px;border-radius:22px}summary{font-weight:600;padding:14px 0}details{border-top:1px solid #dee8e3}h1{font-size:24px;margin-bottom:18px}form{margin-bottom:20px}input:focus{outline:2px solid #158363}#openBot{display:block;margin:10px 0}#err:empty{display:none}</style>
+<header><strong>Ритм</strong><button id="topLogin" disabled onclick="enterDiary()">Войти</button></header><main><h1>Вход в дневник</h1><form id="signin" hidden><input name="username" autocomplete="username" aria-label="Логин" placeholder="Логин" required><input type="password" name="password" autocomplete="current-password" aria-label="Пароль" placeholder="Пароль" required><label><input id="keep" type="checkbox" checked> Запомнить на 30 дней</label><button>Войти в дневник</button></form>
 <section id="telegramLogin" hidden style="margin:22px 0;padding:16px;background:#eff7f4;border-radius:16px">
 <strong>Войти через Telegram</strong>
 <p>Если вы зарегистрировались по приглашению, откройте бота и нажмите «Запустить» или отправьте /web.</p>
@@ -8,14 +8,23 @@
 <form id="webForm"><input style="background:white;font-size:21px" name="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="Код из Telegram" aria-label="Код из Telegram" pattern="[0-9]{8}" maxlength="8" required>
 <label><input id="webKeep" type="checkbox"> Запомнить на 30 дней</label>
 <button>Открыть мой дневник</button></form></section>
-<section style="margin-top:22px"><strong>Код с другого устройства</strong><p>На устройстве, где дневник уже открыт, нажмите «Подключить устройство».</p>
-<form id="pairform"><input name="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="8 цифр" pattern="[0-9]{8}" maxlength="8" required style="font-size:24px;letter-spacing:4px"><button>Открыть дневник</button></form><small>Вход сохранится на 30 дней. Только для личного устройства.</small></section><hr><form id="signin" hidden><input name="username" autocomplete="username" placeholder="Логин" required><input type="password" name="password" autocomplete="current-password" placeholder="Пароль" required><label><input id="keep" type="checkbox" checked> Запомнить на 30 дней</label><button>Войти</button></form>
+<details><summary>Войти по коду с другого устройства</summary><section style="margin-top:22px"><strong>Код с другого устройства</strong><p>На устройстве, где дневник уже открыт, выберите «Аккаунт → Войти на другом устройстве».</p>
+<form id="pairform"><input name="pin" inputmode="numeric" autocomplete="one-time-code" placeholder="8 цифр" pattern="[0-9]{8}" maxlength="8" required style="font-size:24px;letter-spacing:4px"><button>Открыть дневник</button></form><small>Вход сохранится на 30 дней. Только для личного устройства.</small></section></details><details><summary>QR-код или ключ доступа</summary>
 
 <p id="intro">Первый вход или восстановление</p><label for="image">Выбрать файл с QR-кодом</label><input id="image" type="file" accept="image/png" style="display:none">
 <small>Если у вас нет QR, введите ключ из файла access. Для входа по файлу выберите исходный Private-Ritm.png. На телефоне можно открыть QR камерой. Логин и пароль задаются после входа в настройках.</small>
-<details><summary>Ввести ключ вручную</summary><form id="code"><input type="password" placeholder="Ключ доступа" required><button>Войти по ключу</button></form></details><p id="err" role="alert"></p></main>
+<details><summary>Ввести ключ вручную</summary><form id="code"><input type="password" placeholder="Ключ доступа" required><button>Войти по ключу</button></form></details></details><p role="alert" id="err"></p></main>
 <script>
 const $=s=>document.getElementById(s)
+function enterDiary(){
+ if(!$('signin').hidden){
+  const f=$('signin')
+  if(f.username.value&&f.password.value)return f.requestSubmit()
+  return (f.username.value?f.password:f.username).focus()
+ }
+ if(!$('telegramLogin').hidden)return $('webForm').pin.value?$('webForm').requestSubmit():$('webForm').pin.focus()
+ $('image').click()
+}
 async function login(path,body){try{let r=await fetch('/'+path,{method:'POST',headers:{'X-Ritm':'1'},body});if(!r.ok)throw Error((await r.json()).error);location.replace('/')}catch(e){$('err').textContent=e.message}}
 $('webForm').onsubmit=e=>{e.preventDefault();login('web-login',JSON.stringify({code:e.target.pin.value,remember:$('webKeep').checked}))}
 $('pairform').onsubmit=e=>{e.preventDefault();login('paired',e.target.pin.value)}
@@ -23,4 +32,4 @@ $('signin').onsubmit=e=>{e.preventDefault();login('password',JSON.stringify({nam
 $('code').onsubmit=e=>{e.preventDefault();login('login',e.target[0].value.trim())}
 $('image').onchange=e=>{if(e.target.files[0])login('image-login',e.target.files[0]);e.target.value=''}
 if(location.hash){let key=location.hash.slice(1);history.replaceState(null,'','/');login('login',key)}
-fetch('/auth-info').then(r=>r.json()).then(a=>{if(a.bot){$('openBot').href='https://t.me/'+encodeURIComponent(a.bot)+'?start=web';$('telegramLogin').hidden=false}$('signin').hidden=!a.registered;if(a.registered)$('intro').textContent='Другой способ входа';})</script></body></html>
+fetch('/auth-info').then(r=>r.json()).then(a=>{$('topLogin').disabled=false;if(a.bot){$('openBot').href='https://t.me/'+encodeURIComponent(a.bot)+'?start=web';$('telegramLogin').hidden=false}$('signin').hidden=!a.registered;if(a.registered)$('intro').textContent='Другой способ входа';})</script></body></html>

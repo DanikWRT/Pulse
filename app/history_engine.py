@@ -16,10 +16,10 @@ def compare(c,a):
             if k in ('Еда','Симптом','Сон','Пробуждение'):missing_time+=1
             continue
         d=date.fromisoformat(e['at'][:10])
-        text=(e['title']+' '+e['zone']).casefold()
+        text=(e['title']+' '+e['zone']+' '+(e.get('symptom') or '')).casefold()
         if k=='Симптом' and focus and focus in text:
-            if e['value']==0:controls.add(d)
-            elif e['value'] is not None and e['value']>0:cases.add(d)
+            if e['value']==0 or e.get('state')=='нет':controls.add(d)
+            elif e.get('state')=='есть' or e['value'] is not None and e['value']>0:cases.add(d)
         if k=='Еда' and re.search('жарен|жарил|жарил|фритюр',text):mentions.add(d)
         if factor=='sleep' and k=='Сон' and e['end']:
             h=(datetime.fromisoformat(e['end'])-datetime.fromisoformat(e['at'])).total_seconds()/3600

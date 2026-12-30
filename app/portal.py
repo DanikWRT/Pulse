@@ -95,13 +95,23 @@ class Portal(r.Handler):
                     return self.reply(compare(cal,a))
             if p=='/feed' and not post:
                 with self.db() as c:
+                    r.gallery(c)
+                    photos={}
+                    for key,event in c.execute('select id,event from event_images order by position'):
+                        photos.setdefault(event,[]).append('/photo/event/'+key)
                     rows=c.execute("""select e.id,e.body,s.text,length(s.photo)>0,s.created,s.mode,s.model,s.id from events e join sources s on s.id=e.source order by coalesce(nullif(json_extract(e.body,'$.at'),''),s.created) desc,e.rowid desc""").fetchall()
                     tracked={x[0] for x in c.execute('select event from doses')}
-                return self.reply([dict(**journal.decode(b,self.tz),tracked=i in tracked,id=i,text=t,pic='/photo/'+s if photo else '',created=journal.convert(d,journal.UTC,self.tz) if d.endswith('Z') else d,mode=m,model=l,source=s) for i,b,t,photo,d,m,l,s in rows])
+                return self.reply([dict(**journal.decode(b,self.tz),tracked=i in tracked,photos=photos.get(i,[]),id=i,text=t,pic='/photo/'+s if photo else '',created=journal.convert(d,journal.UTC,self.tz) if d.endswith('Z') else d,mode=m,model=l,source=s) for i,b,t,photo,d,m,l,s in rows])
             if p.startswith('/photo/') and not post:
-                with self.db() as c:row=c.execute('select photo from sources where id=?',(p[7:],)).fetchone()
-                if not row or not row[0]:return self.reply({},404)
-                data=r.base64.b64decode(row[0].split(',')[1])
+                with self.db() as c:
+                    if p.startswith('/photo/event/'):
+                        r.gallery(c)
+                        row=c.execute('select image from event_images where id=?',(p[13:],)).fetchone()
+                        data=row[0] if row else None
+                    else:
+                        row=c.execute('select photo from sources where id=?',(p[7:],)).fetchone()
+                        data=r.base64.b64decode(row[0].split(',')[1]) if row and row[0] else None
+                if not data:return self.reply({},404)
                 self.send_response(200);self.send_header('Cache-Control','no-store');self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
             self.headers.replace_header('Host',f'127.0.0.1:{r.port}')
             del self.headers['Origin']

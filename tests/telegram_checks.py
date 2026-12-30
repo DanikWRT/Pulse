@@ -203,6 +203,24 @@ def check(temp,guest_browser):
             web('save',dict(source=photo,mode='ручной',text='test',pic='data:image/jpeg;base64,/9j/2Q==',now=event['at'],events=[event]))
             assert web('photo/'+photo)==b'\xff\xd8\xff\xd9'
             other('photo/'+photo,status=404)
+            angle='data:image/jpeg;base64,/9j/2Q=='
+            symptom=dict(event,kind='Симптом',zone='Живот',symptom='вздутие',title='Вздутия нет',state='нет',value=0)
+            src=t.uid()
+            web('save',dict(source=src,mode='ручной',text='test',now=event['at'],events=[
+                dict(symptom,photos=[angle]*2),dict(event,kind='Стул',title='Обычный',value=None,state='есть')]))
+            batch=[x for x in web('feed') if x['source']==src]
+            a,b=sorted(batch,key=lambda x:len(x['photos']),reverse=True)
+            assert not b['photos'] and a['state']=='нет' and a['value']==0
+            x,y=a['photos']
+            assert x!=y and web(x[1:])==b'\xff\xd8\xff\xd9'
+            other(x[1:],status=404)
+            web('edit',dict(id=a['id'],event=dict(symptom,photos=[x]*2)),400)
+            web('edit',dict(id=a['id'],event=dict(symptom,photos=[angle]*11)),400)
+            web('edit',dict(id=a['id'],event=dict(symptom,photos=[x,angle])))
+            web(y[1:],status=404)
+            assert web(x[1:])==b'\xff\xd8\xff\xd9'
+            web('treatment',dict(op='undo',source=src))
+            web(x[1:],status=404)
             assert len(web('feed'))==2 and len(other('feed'))==1
             web('daily',dict(date='2026-01-01',fried=1))
             webmed=web('treatment',dict(op='med',name='Web fixture',alias='',form='таблетка',ingredient='Макет',mg='10'))
