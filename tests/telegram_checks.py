@@ -9,6 +9,7 @@ import ritm as r
 import journal
 
 def check(temp,guest_browser):
+    import trial
     log=[]
     def api(cfg,method,**payload):
         log.append((method,payload))
@@ -16,7 +17,7 @@ def check(temp,guest_browser):
         if method=='getWebhookInfo':return dict(url='')
         return dict(message_id=len(log))
     now=datetime(2026,1,1,12,tzinfo=timezone.utc)
-    with patch.object(r,'call',side_effect=AssertionError("unexpected network")),patch.object(bot,'path',Path(temp)/'test-bot.json'),patch.object(bot,'call',api),patch.object(bot.time,'time',side_effect=lambda:now.timestamp()),patch.object(t,'now',lambda z:now.astimezone(z).strftime('%Y-%m-%dT%H:%M')):
+    with patch.object(trial,'file',Path(temp)/'trial.url'),patch.object(r,'call',side_effect=AssertionError("unexpected network")),patch.object(bot,'path',Path(temp)/'test-bot.json'),patch.object(bot,'call',api),patch.object(bot.time,'time',side_effect=lambda:now.timestamp()),patch.object(t,'now',lambda z:now.astimezone(z).strftime('%Y-%m-%dT%H:%M')):
         bot.init()
         info=bot.settings(dict(op='setup',token='123456:'+'x'*35))
         assert not info['connected'] and 'token' not in info
