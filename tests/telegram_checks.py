@@ -251,6 +251,12 @@ def check(temp,guest_browser):
         ask=guest(bob,'1',49)['text']
         assert 'Сколько' in ask and '15:17' in ask,ask
         assert 'Повторно не записано' in guest(bob,'1',50)['text']
+        with patch.object(r,'parse',side_effect=TimeoutError):
+            assert '/retry' in guest(bob,'На обед суп',52)['text']
+        with patch.object(r,'parse',return_value=dict(question='Уточните состав')) as parse:
+            assert 'состав' in guest(bob,'/retry',53)['text']
+            assert parse.call_args.args[0]=='На обед суп'
+        guest(bob,'/cancel',54)
         print('Telegram medicine dialog OK')
         import trial,portal,threading,http.client
         url='https://demo.trycloudflare.com'

@@ -79,6 +79,22 @@ def med_label(i,m):
     return str(i+1)+' · '+m['name'][:50]+' · '+m['mg']+' мг · '+m['form']
 
 def prepare(bot,cfg,c,msg):
+    row=c.execute('select body from tg_question where session=? and expires>?',(cfg['session'],time.time())).fetchone()
+    previous=json.loads(row[0]) if row else {}
+    if msg.get('text','').strip()=='/retry':
+        msg=previous.get('retry')
+        previous=previous.get('context',{})
+        if not msg:return dict(reply='Нет сообщения для повтора. Перешлите исходное сообщение.')
+    elif 'retry' in previous:previous={}
+    stage=['загрузить файл']
+    try:return interpret(bot,cfg,c,msg,stage,previous)
+    except t.Invalid:raise
+    except Exception as err:
+        print('Telegram diary:',stage[0],type(err).__name__,flush=True)
+        return dict(reply='Не удалось '+stage[0]+'. Ничего не записано. /retry — повторить в течение 15 минут. /cancel — отменить.',
+                    pending=dict(retry=msg,context=previous,buttons=['/retry','/cancel']))
+
+def interpret(bot,cfg,c,msg,stage,previous):
     text=(msg.get('text') or msg.get('caption') or '').strip()
     command=text.split(' ',1)[0].split('@')[0].lower()
     if command in ('/help','/start'):return dict(reply=HELP)
@@ -88,7 +104,9 @@ def prepare(bot,cfg,c,msg):
     photo='photo' in msg or 'document' in msg
     if 'voice' in msg:
         t.require(msg['voice'].get('duration',0)<=180,'Запишите голосовое до 3 минут.')
-        text=decode_voice(fetch(bot,cfg,msg['voice']))
+        audio=fetch(bot,cfg,msg['voice'])
+        stage[0]='распознать голосовое сообщение'
+        text=decode_voice(audio)
     if text.lower().strip(' .!') in ('отмена','отменить'):return dict(reply='Отменено.',clear=True)
     if questions.is_question(text):
         if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
@@ -98,9 +116,8 @@ def prepare(bot,cfg,c,msg):
             return dict(reply=answer)
         except Exception:
             return dict(reply='Не удалось получить ответ. Записи не менялись. Попробуйте /today или уточните вопрос.')
-    pending=c.execute('select body from tg_question where session=? and expires>?',(cfg['session'],time.time())).fetchone()
-    if pending and not photo:
-        data=json.loads(pending[0])
+    if previous and not photo:
+        data=previous.copy()
         data['text']+='\n'+text.replace('\n',' ')
     else:
         z=cfg.get('zone','UTC')
@@ -111,6 +128,7 @@ def prepare(bot,cfg,c,msg):
     if 'voice' in msg:data['voice']=True
     t.require(len(data['text'])<=4000,'Слишком длинная запись. Разделите её на части.')
     tz=journal.zone(data['zone'])
+    stage[0]='разобрать запись с помощью Qwen'
     if data['pic']:
         parsed=r.parse(data['text'],data['pic'],data['now'],data['prefs'],interactive=True)
         result=parsed if isinstance(parsed,dict) else dict(events=parsed)

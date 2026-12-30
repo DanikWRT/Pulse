@@ -69,8 +69,16 @@ def parse(text,pic,now,prefs,interactive=False):
     if interactive:
         prompt+="""
 Это голосовой дневник. Первая строка — сообщение, следующие строки — ответы на вопросы. Объедини их в один набор событий, не дублируй записи. Если смысл, количество или время противоречивы, фраза оборвалась, ввод непонятен, действие лишь планируется или есть вопрос вместо факта, выдай только {"question":"один короткий уточняющий вопрос по-русски"}. Если сказано "выпил воды" без объёма или ёмкости — спроси сколько. Глоток, стакан, чашка без мл допустимы, приложение знает их объём. Если не сказано время — это сейчас, не спрашивай время. Простая фраза "проснулся" достаточна. Без числовой оценки самочувствия или боли вопрос не нужен. Лекарства только kind Лекарство."""
+    prompt+=' Один приём пищи в одно время объединяй в одно событие Еда. В title до 450 символов, в foods до 25 тегов. Для Еда value всегда null, количество и вес передавай в title. Не добавляй других полей.'
     content=text if not pic else [{'type':'text','text':text or 'Опиши фото дневника'},{'type':'image_url','image_url':{'url':pic}}]
     p=dict(model=model,messages=[dict(role='system',content=prompt),dict(role='user',content=content)],temperature=0,max_tokens=2200,reasoning_effort='none',stream=False)
+    try:return parse_response(p,text,pic,now,prefs,interactive)
+    except (ValueError,TypeError,KeyError,IndexError,AssertionError):
+        p['messages'][0]['content']+=' Предыдущий ответ не прошёл проверку. Строго соблюдай формат. Только JSON. Пропущенные строки заполни пустой строкой, неизвестное значение value передай как null.'
+        p['max_tokens']=3400
+        return parse_response(p,text,pic,now,prefs,interactive)
+
+def parse_response(p,text,pic,now,prefs,interactive):
     result=json.loads(call(base+'/chat/completions',p))['choices'][0]['message']['content']
     obj=json.loads(result[result.index('{'):result.rindex('}')+1])
     if interactive and isinstance(obj.get('question'),str) and obj['question'].strip():return dict(question=obj['question'][:250])
