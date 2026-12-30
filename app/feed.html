@@ -22,7 +22,7 @@
 <section class="composer"><div class="row"><small id="status">Подключение…</small><button onclick="example()">Пример</button></div>
 <h1>Как прошёл день?</h1>
 <textarea id="msg" placeholder="Напишите или наговорите, что ели, как спали и что чувствуете…"></textarea>
-<div id="question" hidden><strong id="askText" role="status"></strong><p>Ответьте кнопкой «Голос» или текстом.</p><input id="reply" class="wide" placeholder="Ответ" onkeydown="if(event.key==='Enter'&&this.value.trim())spoken(this.value)"><button id="respond" onclick="if($('reply').value.trim())spoken($('reply').value)">Ответить</button><button hidden id="medGo" onclick="clearVoice();plan(local().slice(0,10))">Открыть план</button><button onclick="clearVoice()">Изменить текст</button><button onclick="cancelSpoken()">Отмена</button></div><div id="thumb"></div><div class="row"><button id="mic" style="background:#b8e898;color:#173c36;font-size:16px" onclick="record()">◉ Голос</button><label class="file">＋ Фото<input hidden type="file" accept="image/*" onchange="photo(this)"></label><button onclick="manual()">Вручную</button></div>
+<div id="question" hidden><strong id="askText" role="status"></strong><p>Ответьте кнопкой «Голос» или текстом.</p><input id="reply" class="wide" placeholder="Ответ" onkeydown="if(event.key==='Enter'&&this.value.trim())spoken(this.value)"><button id="respond" onclick="if($('reply').value.trim())spoken($('reply').value)">Ответить</button><button hidden id="medGo" onclick="clearVoice();plan(local().slice(0,10))">Открыть план</button><button onclick="clearVoice()">Изменить текст</button><button onclick="cancelSpoken()">Отмена</button></div><div id="thumb"></div><div class="row"><button id="mic" style="background:#b8e898;color:#173c36;font-size:16px" onclick="record()">◉ Голос</button><label class="file">＋ Фото · 1<input hidden type="file" accept="image/*" onchange="photo(this)"></label><button onclick="manual()">Вручную</button></div>
 <button class="main" id="send" onclick="extract()">Разобрать с Qwen →</button><small style="display:block;margin-top:8px">Для голоса доступно автосохранение с отменой. Текст и фото можно проверить перед записью.</small><small id="hint" role="status"></small></section>
 <section><div class="row"><h2>Быстро добавить</h2><small id="water"></small></div><div class="wrap" id="drinkKeys"></div><div class="wrap"><button class="purple" onclick="sleepForm()">☾ Сон</button><button class="peach" onclick="mapOpen(false)">Карта тела</button><button onclick="mood()">Самочувствие</button><button onclick="dailyOpen()">Жареное за день</button></div></section>
 <small>Текст, фото и голос обрабатывают настроенные на сервере сервисы.</small> <button class="plain" onclick="logout()">Выйти</button></aside>
@@ -41,7 +41,7 @@
 <input class="wide" type="search" id="search" placeholder="Поиск по записям и участкам тела" oninput="render()"><div id="chart"></div><div id="feed"></div></main></div>
 <div hidden id="undoBox"><div class="row"><div id="undoText"></div><button onclick="undoSaved()">Отменить</button><button onclick="$('undoBox').hidden=true">×</button></div></div><dialog id="modal"></dialog><dialog id="viewer" onclick="this.close()"></dialog><div id="notice"></div>
 <script>
-let rxPhotos=[],rxDraft=null,rxBusy=false,rxSaving=false,rxBatch='',rxZone=''
+let rxStartDate='',rxPhotos=[],rxDraft=null,rxBusy=false,rxSaving=false,rxBatch='',rxZone=''
 const rxForms=['таблетка','капсула','пилюля','пакетик','мл','капля','единица','Внутривенно · мл','Внутримышечно · мл','Мазь · г','Крем · г','Мазь · нанесение','Крем · нанесение']
 const rxNorm=s=>String(s||'').trim().toLowerCase().replaceAll('ё','е').replace(/\s+/g,' ')
 const rxFields=['name','form','mg','ingredient','alias']
@@ -50,15 +50,17 @@ function rxShow(stage,content){
  panel('Импорт плана',`<div class="rxSteps">${['Фотографии','Проверка','Итог'].map((s,i)=>'<span class="'+(stage===i+1?'sel':'')+'">'+s+'</span>').join('')}</div>`+content)
  $('modal').dataset.rx=stage;$('modal').scrollTop=0
 }
-function rxReset(){rxPhotos=[];rxDraft=null;rxBatch='';rxZone='';$('modal').removeAttribute('data-rx')}
+function rxReset(){rxStartDate='';rxPhotos=[];rxDraft=null;rxBatch='';rxZone='';$('modal').removeAttribute('data-rx')}
 function rxExit(){if(rxBusy||rxSaving)return;if((rxPhotos.length||rxDraft)&&!confirm('Очистить черновик и фотографии?'))return;rxReset();plan()}
 function rxResume(){if(rxBusy||rxSaving)return say('Обработка ещё идёт');if(rxDraft)rxEdit();else rxStart()}
 function rxStart(){
- rxShow(1,`<p>Сначала добавьте назначение. Упаковки помогут сверить препарат и количество вещества.</p>
+ rxShow(1,`<strong>Фото · ${rxPhotos.length} из 10</strong>
+ <label>Начало курсов, если не указано в назначении<input class="wide" type="date" value="${rxStartDate||planDay}" onchange="rxStartDate=this.value"></label>
+ <p>Сначала добавьте назначение. Упаковки помогут сверить препарат и количество вещества.</p>
  ${[['rx','Назначение врача'],['pack','Упаковки препаратов']].map(([kind,label])=>`<section class="rx"><h2>${label}</h2><div class="wrap">
  ${rxPhotos.map((p,i)=>p.kind===kind?`<div class="rxThumb"><img alt="Фото ${i+1}" onclick="zoom(this)" src="${p.pic}"><small>№ ${i+1} ${p.items?'✓':''}</small><button aria-label="Убрать фото ${i+1}" onclick="rxRemove(${i})">×</button></div>`:'').join('')}</div>
  <div class="row"><label class="file">Снять фото<input hidden type="file" capture="environment" accept="image/*" onchange="rxFiles(this,'${kind}')"></label><label class="file">Выбрать файлы<input hidden type="file" multiple accept="image/*" onchange="rxFiles(this,'${kind}')"></label></div></section>`).join('')}
- <small>До 8 фото. Закройте личные данные перед съёмкой. Ритм отправит снимки настроенной модели, в базу попадут только проверенные поля. Черновик исчезнет при перезагрузке.</small>
+ <small>До 10 фото суммарно. Qwen читает их по очереди. Закройте личные данные перед съёмкой. Ритм отправит снимки настроенной модели, в базу попадут только проверенные поля. Черновик исчезнет при перезагрузке.</small>
  <p id="rxProgress" role="status">${rxPhotos.map((p,i)=>p.error?'Фото № '+(i+1)+' · '+esc(p.error):'').filter(Boolean).join('<br>')}</p>
  <button class="main wide" id="rxRead" onclick="rxRead()" ${rxBusy||!rxPhotos.length?'disabled':''}>${rxBusy?'Обработка…':rxPhotos.some(p=>p.error)?'Повторить для непрочитанных фото':'Разобрать с Qwen'}</button>
  ${rxDraft?'<button class="wide" onclick="rxEdit()">Вернуться к черновику</button>':''}
@@ -68,11 +70,12 @@ function rxInvalidate(){if(rxDraft&&!confirm('Изменение фотогра�
 function rxRemove(i){if(!rxBusy&&rxInvalidate()){rxPhotos.splice(i,1);rxStart()}}
 async function rxFiles(input,kind){
  let files=Array.from(input.files);input.value=''
- if(!files.length||rxBusy)return
- if(rxPhotos.length+files.length>8){$('error').textContent='Можно добавить до восьми фото.';return}
+ if(!files.length)return
+ if(rxBusy){$('error').textContent='Дождитесь окончания обработки и добавьте фото ещё раз.';return}
+ if(rxPhotos.length+files.length>10){$('error').textContent='Можно добавить до десяти фото.';return}
  if(!rxInvalidate())return
  rxBusy=true;rxStart()
- let failed=0
+ let failed=0,duplicates=0
  for(let f of files){
   try{
    let im=await createImageBitmap(f),c=document.createElement('canvas'),k=Math.min(1,1900/Math.max(im.width,im.height))
@@ -80,10 +83,12 @@ async function rxFiles(input,kind){
    let ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);im.close()
    let pic=c.toDataURL('image/jpeg',.91)
    if(pic.length>5500000)pic=c.toDataURL('image/jpeg',.78)
-   if(!rxPhotos.some(p=>p.pic===pic&&p.kind===kind))rxPhotos.push({kind,pic})
+   if(rxPhotos.some(p=>p.pic===pic&&p.kind===kind))duplicates++
+   else rxPhotos.push({kind,pic})
   }catch{failed++}
  }
  rxBusy=false;if(!$('modal').open||$('modal').dataset.rx!=='1')return;rxStart()
+ if(duplicates)$('error').textContent='Повторяющиеся снимки пропущены · '+duplicates
  if(failed)$('error').textContent='Не удалось прочитать фото. Попробуйте JPEG или PNG.'
 }
 async function rxRead(){
@@ -102,16 +107,49 @@ async function rxRead(){
  rxEdit()
 }
 function rxBlank(){return {name:'',form:'',mg:'',ingredient:'',alias:'',start:'',finish:'',days:'',notes:'',times:[],refs:[],warnings:[],plan:true,existing:'',important:false,complex:false,checked:false}}
+function courseEnd(start,term,days){
+ if(!start)return ''
+ if(!term)return rxAdd(start,days)
+ if(term.unit!=='months')return rxAdd(start,term.high*(term.unit==='weeks'?7:1))
+ const d=new Date(start+'T12:00Z'),day=d.getUTCDate()
+ d.setUTCMonth(d.getUTCMonth()+term.high,1)
+ const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()
+ d.setUTCDate(Math.min(day-1,last))
+ return d.toISOString().slice(0,10)
+}
+function rxDaily(i){
+ const b=rxDraft[i]
+ if(!confirm('Подтверждаете по назначению один укол в день в течение '+b.count+' дней?'))return
+ b.duration=null;b.days=String(b.count);b.finish=rxAdd(b.start,b.days)
+ b.times=[{time:b.times[0]?.time||'',qty:b.times[0]?.qty||''}];b.frequency=1
+ rxEdit(i)
+}
+function rxTerm(i,n){
+ const b=rxDraft[i]
+ b.duration.high=n;b.days=b.duration.unit==='months'?'':String(n*(b.duration.unit==='weeks'?7:1))
+ b.finish=courseEnd(b.start,b.duration,b.days);rxEdit(i)
+}
+function termInfo(b,i){
+ const t=b.duration
+ if(!t)return ''
+ const unit={months:'мес.',weeks:'нед.',days:'дн.'}[t.unit]
+ return `<p>Срок в назначении · <b>${esc(t.label)}</b></p>
+ ${t.low!==t.max?`<div class="row"><button type="button" onclick="rxTerm(${i},${t.low})">${t.low} ${unit}</button><button type="button" onclick="rxTerm(${i},${t.max})">${t.max} ${unit}</button></div>`:''}
+ <small>Выбрано · ${t.high} ${unit} · последняя дата включительно. Можно изменить вручную.</small>`
+}
+
 function rxAssemble(){
+ rxStartDate=rxStartDate||planDay
  rxDraft=[];rxBatch=crypto.randomUUID();rxZone=tz()
  const parts=rxPhotos.flatMap((p,i)=>p.items.map(x=>({...x,index:i,kind:p.kind})))
  let packs=parts.filter(p=>p.kind==='pack'),taken=new Set()
  function build(x,pack=null){
   let b=rxBlank();b.plan=x.kind==='rx'&&!x.complex;b.complex=!!x.complex
   b.refs=[x,...(pack?[pack]:[])];b.warnings=b.refs.map(z=>z.warning).filter(Boolean)
-  b.notes=x.notes;b.start=x.start||($('pastStamp').value?planDay:'');b.days=x.days;b.finish=x.finish||rxAdd(b.start,x.days);b.times=x.times.map(t=>({...t}));b.frequency=x.freq
+  b.duration=x.duration?{...x.duration,max:x.duration.high}:null;b.count=x.count
+  b.notes=x.notes;b.start=x.start||rxStartDate;b.days=x.days;b.finish=x.finish||courseEnd(b.start,b.duration,b.days);b.times=x.times.map(t=>({...t}));b.frequency=x.freq
   if(b.plan&&!b.times.length)b.times.push({time:'',qty:''})
-  if(x.days&&x.finish&&x.start&&rxAdd(x.start,x.days)!==x.finish){b.warnings.push('Даты расходятся с длительностью. Сверьте окончание курса.');b.finish=''}
+  if(x.duration&&x.finish&&x.start&&courseEnd(x.start,b.duration,x.days)!==x.finish){b.warnings.push('Даты расходятся с длительностью. Сверьте окончание курса.');b.finish=''}
   for(let key of rxFields){
    b[key]=x[key]||pack?.[key]||''
    if(key!=='name'&&pack?.[key]&&x[key]&&rxNorm(x[key])!==rxNorm(pack[key])){
@@ -147,8 +185,9 @@ function rxInput(i,key,label,type='text',extra=''){
 function rxSet(i,k,v){
  let b=rxDraft[i];b[k]=v;b.checked=false
  if(k==='form'){b.mg=application(v)?'0':'';b.times.forEach(t=>t.qty=application(v)?'1':'');rxEdit(i);return}
- if((k==='start'||k==='days')&&b.days){
-  b.finish=rxAdd(b.start,b.days)
+ if(k==='days'||k==='finish'){b.duration=null;$('term'+i).innerHTML=''}
+ if(k==='days'||(k==='start'&&(b.duration||b.days))){
+  b.finish=courseEnd(b.start,b.duration,b.days)
   $('rxCard'+i).querySelectorAll('input[type=date]')[1].value=b.finish
  }
  if(k==='finish'){b.days='';$('rxDays'+i).value=''}
@@ -175,9 +214,11 @@ function rxCard(b,i){
  <label><input type="checkbox" ${b.plan?'checked':''} ${b.complex?'disabled':''} onchange="rxDraft[${i}].plan=this.checked;if(this.checked&&!rxDraft[${i}].times.length)rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})"> Ежедневный курс</label>
  ${b.plan?`
  <div class="fields">${rxInput(i,'start','Начало приёма','date','required')}${rxInput(i,'finish','Последний день','date','required')}</div>
+ <div id="term${i}">${termInfo(b,i)}</div>
+ ${b.count&&!b.duration&&b.form.endsWith('· мл')?`<button type="button" onclick="rxDaily(${i})">Подтвердить схему · 1 раз в день, ${b.count} дней</button>`:''}
  ${rxInput(i,'days','Дней · вычислит последнюю дату','number','min="1" max="730" id="rxDays'+i+'"')}
  <p><small>Время и количество единиц на один приём${b.frequency?' · распознано раз в день: '+b.frequency:''}</small></p>
- ${b.times.map((t,j)=>`<div class="row rxTime"><input aria-label="Часы" type="time" required value="${esc(t.time)}" oninput="rxDraft[${i}].times[${j}].time=this.value"><input aria-label="Количество единиц" placeholder="Единиц" type="number" step="any" min="0.00001" required value="${esc(t.qty)}" oninput="rxDraft[${i}].times[${j}].qty=this.value"><button type="button" aria-label="Убрать время" onclick="rxDraft[${i}].times.splice(${j},1);rxEdit(${i})">×</button></div>`).join('')}
+ ${b.times.map((t,j)=>`${t.label?'<small>'+esc(t.label)+'</small>':''}<div class="row rxTime"><input aria-label="Часы"  type="time" required value="${esc(t.time)}" oninput="rxDraft[${i}].times[${j}].time=this.value"><input aria-label="Количество единиц" placeholder="Единиц" type="number" step="any" min="0.00001" required value="${esc(t.qty)}" oninput="rxDraft[${i}].times[${j}].qty=this.value"><button type="button" aria-label="Убрать время" onclick="rxDraft[${i}].times.splice(${j},1);rxEdit(${i})">×</button></div>`).join('')}
  <button type="button" class="wide" onclick="rxDraft[${i}].times.push({time:'',qty:''});rxEdit(${i})" ${b.times.length>=12?'disabled':''}>＋ Время</button>
  <label>Указания врача<textarea class="wide" maxlength="300" oninput="rxSet(${i},'notes',this.value)">${esc(b.notes)}</textarea></label>
  <label><input type="checkbox" ${b.important?'checked':''} onchange="rxSet(${i},'important',this.checked)"> Особо важный приём</label>`:''}`:''}</section>`
@@ -187,10 +228,10 @@ function rxEdit(i){
  rxShow(2,`<p>Сверьте поля с оригиналами. Нажмите снимок, чтобы увеличить. Снимите галочку у лишних карточек.</p>
  <div class="wrap">${rxPhotos.map((p,k)=>`<img alt="Снимок ${k+1}" onclick="zoom(this)" src="${p.pic}">`).join('')}</div>
  <small>Поддерживаются ежедневные схемы и одно вещество на препарат. Неясные поля заполните только по назначению. Пустое время не создаёт напоминаний.</small>
- <section class="rx"><label>Общая дата начала приёма<input type="date" id="allStart" class="wide" value="${planDay}"></label>
+ <section class="rx"><label>Общая дата начала приёма<input type="date" id="allStart" class="wide" value="${rxStartDate||planDay}" onchange="rxStartDate=this.value"></label>
  <button class="wide" onclick="applyStart()">Применить к выбранным курсам</button><small>Проверьте пересчитанные даты окончания. Прошлые приёмы можно отметить после сохранения в разделе «Курсы».</small></section>
  <form onsubmit="rxPreview(event)">${rxDraft.map(rxCard).join('')}
- <button type="button" class="wide" onclick="rxDraft.push({...rxBlank(),include:true,times:[{time:'',qty:''}]});rxEdit(rxDraft.length-1)">＋ Пропущенный препарат</button>
+ <button type="button" class="wide" onclick="rxDraft.push({...rxBlank(),start:rxStartDate||planDay,include:true,times:[{time:'',qty:''}]});rxEdit(rxDraft.length-1)">＋ Пропущенный препарат</button>
  <button class="main wide">Проверить итог</button></form>
  <button class="wide" onclick="rxStart()">К фотографиям</button>`)
  if(i!=null)$('rxCard'+i)?.scrollIntoView({block:'start'})
@@ -216,7 +257,7 @@ function rxPreview(ev){
   let days=Math.round((Date.parse(b.finish)-Date.parse(b.start))/86400000)+1
   return `<section class="rx"><h2>${esc(b.name)}</h2>${b.refs.map(rxRef).join('')}${b.warnings.map(s=>'<p class="rxWarn">'+esc(s)+'</p>').join('')}
   <p>${esc(b.ingredient)} · ${strengthText(b)}</p>
-  ${b.plan?`<strong>${esc(b.start)} — ${esc(b.finish)}</strong><p>Дней · ${days} · Приёмов · ${days*b.times.length}</p>
+  ${b.plan?`<strong>${esc(b.start)} — ${esc(b.finish)}</strong><p>Дней · ${days} · Приёмов · ${days*b.times.length}</p><p>За день · ${+b.times.reduce((a,t)=>a+Number(t.qty),0).toFixed(5)} · за курс · ${+(days*b.times.reduce((a,t)=>a+Number(t.qty),0)).toFixed(5)} (${esc(b.form)})</p>
   ${b.times.map(t=>`<p>${esc(t.time)} · ${doseText(b,t.qty)}</p>`).join('')}
   ${b.frequency&&b.frequency!==b.times.length?'<p class="rxWarn">Число приёмов изменено относительно распознанной частоты.</p>':''}
   <p>${esc(b.notes)} ${b.important?'⚑ Важно':''}</p>`:'<p>Только справочник, без расписания</p>'}
@@ -405,7 +446,7 @@ function applyStart(){
  if(!start)return
  for(let b of rxDraft.filter(b=>b.plan&&b.include)){
   const days=b.days||(b.finish&&b.start?1+(Date.parse(b.finish)-Date.parse(b.start))/86400000:'')
-  b.start=start;b.finish=rxAdd(start,days);b.checked=false
+  b.start=start;b.finish=courseEnd(start,b.duration,days);b.checked=false
  }
  rxEdit()
 }
@@ -637,7 +678,7 @@ $('feed').innerHTML=html?html+'</div>':`<section class="empty"><svg width="145" 
 async function refresh(){rows=await api('feed');render();reminder()}
 function zoom(img){$('viewer').innerHTML='<img src="'+img.src+'">';$('viewer').showModal()}
 function removePhoto(){pic='';$('thumb').innerHTML=''}
-async function photo(el){if(!el.files.length)return;try{let im=await createImageBitmap(el.files[0]),c=document.createElement('canvas'),k=Math.min(1,1024/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();pic=c.toDataURL('image/jpeg',.8);$('thumb').innerHTML='<img src="'+pic+'"><button onclick="removePhoto()">Убрать</button>'}catch{say('Не удалось открыть фото')}el.value=''}
+async function photo(el){if(!el.files.length)return;if(pic&&!confirm('В дневнике одно фото на запись. Заменить снимок? Для нескольких фото откройте «План лечения → Импорт по фото».')){el.value='';return}try{let im=await createImageBitmap(el.files[0]),c=document.createElement('canvas'),k=Math.min(1,1024/Math.max(im.width,im.height));c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();pic=c.toDataURL('image/jpeg',.8);$('thumb').innerHTML='<img src="'+pic+'"><button onclick="removePhoto()">Убрать</button>'}catch{say('Не удалось открыть фото')}el.value=''}
 async function record(){
 if(!window.isSecureContext||!navigator.mediaDevices||!window.MediaRecorder)return say("Нужны доверенный HTTPS и поддержка микрофона")
 if(rec?.state==='recording'){rec.stop();return}

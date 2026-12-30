@@ -108,6 +108,25 @@ with tempfile.TemporaryDirectory() as temp:
         for line,ml in [('Выпил половину бутылки 2 литра воды',1000),('Выпил четверть термоса воды',150),('Выпил 250мл воды',250)]:
             answer=request('spoken',dict(text=line,prefs=prefs,now=event['at']))
             assert answer['events'][0]['value']==ml and answer['events'][0]['at']==event['at']
+        os.environ['RITM_DATA']=temp
+        from rx_import import clean
+        def rx(q):return clean(dict(quote=q),'rx')
+        night=rx('Демо 1/2 таб на ночь 1-3 месяца')
+        assert night['duration']==dict(low=1,high=3,unit='months',label='1-3 месяца')
+        assert night['times']==[dict(time='',qty='0.5',label='На ночь')]
+        injection=rx('Демо 2.0 в/м №10')
+        assert injection['form']=='Внутримышечно · мл' and injection['count']==10
+        assert not any(injection[k] for k in ('mg','freq','days','times'))
+        for directions,days in [('после завтрака, обеда, ужина 14 дней','14'),
+                                ('за 30 мин до завтрака, обеда, ужина от 4х до 8 недель','56')]:
+            draft=rx('Демо 200 мг по 1 таб '+directions)
+            assert draft['days']==days and draft['freq']==3,draft
+            assert [x['qty'] for x in draft['times']]==['1']*3
+            assert not any(x['time'] for x in draft['times'])
+        assert rx('Демо 1 таб через день 14 дней')['complex']
+        assert 'duration' not in clean(dict(quote='Демо на 10 дней'),'pack')
+        import gc
+        gc.collect()
         request('logout',b'',204)
         request('feed',status=401)
         print('HTTP smoke OK')
