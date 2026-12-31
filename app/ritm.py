@@ -139,6 +139,9 @@ def save_events(c,a,tz):
             images=body.pop('photos',None)
             c.execute('insert into events values(?,?,?,null)',(eid,uid,journal.encode(validate(body),tz)))
             attachments(c,eid,images)
+        if a.get('watch'):
+            import observations
+            observations.attach_source(c,a['watch'],uid)
 
 class Handler(BaseHTTPRequestHandler):
     db=staticmethod(db)

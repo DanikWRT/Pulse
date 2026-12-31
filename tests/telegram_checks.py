@@ -144,7 +144,9 @@ def check(temp,guest_browser):
         def mock_images(text,pics,stamp,prefs,interactive):
             assert len(pics)==2 and pics[0]!=pics[1] and 'плечо' in text
             return [dict(kind='Симптом',title='Покраснение',zone=zone,at=stamp,end='',precision='точно',value=None) for zone in ['Плечо','Спина']]
-        with patch.object(diary,'fetch',side_effect=lambda bot,cfg,m:b'\xff\xd8\xff'+m['file_id'].encode()+b'\xff\xd9'),patch.object(diary,'decode_voice',return_value='плечо и спина'),patch.object(r,'parse',mock_images):
+        with patch.object(diary,'fetch',side_effect=lambda bot,cfg,m:b'\xff\xd8\xff'+m['file_id'].encode()+b'\xff\xd9'),patch.object(diary,'decode_voice',return_value='Наблюдение Тестовая серия, плечо и спина'),patch.object(r,'parse',mock_images):
+            assert send(5100,text='Создай наблюдение Тестовая серия')
+            assert 'Создано' in log[-1][1]['text'],log[-1]
             assert send(518,media_group_id='demo',photo=[dict(file_id='a',width=500,height=500)])
             assert '/album' in log[-1][1]['text']
             before=len(log)
@@ -154,6 +156,17 @@ def check(temp,guest_browser):
             assert 'Записано · 1' in log[-1][1]['text'],log[-1]
             with closing(r.db()) as c:
                 assert c.execute('select count(*) from event_images i join events e on e.id=i.event join tg_inbox t on t.source=e.source where t.mid=520').fetchone()[0]==2
+                import observations
+                assert len(observations.catalog(c)[0]['links'])==1
+            assert send(5101,text='Наблюдение Тестовая серия, нет')
+            assert 'Записано' in log[-1][1]['text'],log[-1]
+            assert send(5102,text='Привяжи последнюю запись к наблюдению Тестовая серия')
+            assert 'уже привязана' in log[-1][1]['text'],log[-1]
+            assert send(5103,text='Создай наблюдение Второе')
+            assert send(5110,text='Наблюдение Второе, привяжи запись за сегодня')
+            assert 'Совпадений' in log[-1][1]['text'],log[-1]
+            assert send(5104,text='Наблюдение Второе, привяжи запись за сегодня, Тестовая серия')
+            assert 'Привязано' in log[-1][1]['text'],log[-1]
         print('Album and voice OK')
 
         import members
@@ -240,6 +253,12 @@ def check(temp,guest_browser):
             x,y=a['photos']
             assert x!=y and web(x[1:])==b'\xff\xd8\xff\xd9'
             other(x[1:],status=404)
+            key=web('observations',dict(op='create',name='Пример'))['id']
+            cmd=dict(op='link',id=key,entries=[dict(event=a['id'],photos=[x])])
+            other('observations',cmd,400)
+            web('observations',cmd)
+            web('observations',dict(op='link',id=key,entries=[dict(event=b['id'],photos=[x])]),400)
+            assert web('observations',dict(op='list'))['items'][0]['links']=={a['id']:[x]}
             web('edit',dict(id=a['id'],event=dict(symptom,photos=[x]*2)),400)
             web('edit',dict(id=a['id'],event=dict(symptom,photos=[angle]*11)),400)
             web('edit',dict(id=a['id'],event=dict(symptom,photos=[x,angle])))

@@ -10,7 +10,9 @@ import diary_questions as questions
 import treatment as t
 
 wake=threading.Event()
-HELP=('Отправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
+import observations
+
+HELP=('/watch — мои наблюдения и команды для записи.\nОтправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
       'К альбому до 10 фото пришлите следом голосовое или текст. /album — разобрать без пояснения. Пример: «Выпил 250 мл воды». '
       'На вопрос можно ответить голосом или текстом в течение 15 минут.\n'
       'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
@@ -108,9 +110,10 @@ def interpret(bot,cfg,c,msg,stage,previous):
         files=previous.get('files',[]) if same else []
         t.require(len(files)<10,'В альбоме может быть до 10 фото.')
         pending=dict(album=group,files=files+[msg],buttons=['/album','/cancel'])
+        if previous.get('watch') and (same or previous.get('awaitEntry')):pending['watch']=previous['watch']
         return dict(pending=pending,reply='' if same else 'Получаю альбом. Пришлите описание голосом или текстом в течение 15 минут. /album — разобрать с подписью или без описания. /cancel — отменить.')
     if command=='/album' and not previous.get('album'):return dict(reply='Сначала отправьте фотографии одним альбомом.')
-    if text.startswith('/') and command!='/album' and command not in questions.COMMANDS and command!='/ask':return dict(reply=HELP)
+    if text.startswith('/') and command not in ('/album','/watch') and command not in questions.COMMANDS and command!='/ask':return dict(reply=HELP)
     photo='photo' in msg or 'document' in msg
     if 'voice' in msg:
         t.require(msg['voice'].get('duration',0)<=180,'Запишите голосовое до 3 минут.')
@@ -118,7 +121,16 @@ def interpret(bot,cfg,c,msg,stage,previous):
         stage[0]='распознать голосовое сообщение'
         text=decode_voice(audio)
     if text.lower().strip(' .!') in ('отмена','отменить'):return dict(reply='Отменено.',clear=True)
-    if not photo and questions.is_question(text,bool(previous)):
+    watch=previous.get('watch')
+    instruction=observations.voice(c,text,previous,journal.zone(cfg.get('zone','UTC')),msg['date'])
+    if photo and isinstance(instruction,dict) and instruction.get('pending',{}).get('awaitEntry'):
+        return dict(reply=instruction['reply'],pending=dict(album='single',files=[{**msg,'caption':''}],
+                    watch=instruction['pending']['watch'],buttons=['/album','/cancel']))
+    if isinstance(instruction,dict):return instruction
+    if instruction:
+        watch,text=instruction
+        if not previous.get('album'):previous={}
+    if not photo and (not watch or command=='/ask') and questions.is_question(text,bool(previous)):
         if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
         try:
             answer=questions.answer(c,text,msg['date'],journal.zone(cfg.get('zone','UTC')))
@@ -134,7 +146,7 @@ def interpret(bot,cfg,c,msg,stage,previous):
         stamp=datetime.fromtimestamp(files[0]['date'],journal.zone(z)).strftime('%Y-%m-%dT%H:%M')
         data=dict(text=' '.join(captions).strip() or 'Опиши альбом как одно наблюдение.',source=t.uid(),now=stamp,zone=z,
                   pic='',albumFiles=files,prefs=cfg.get('prefs',{}))
-    elif previous and not photo:
+    elif previous and not photo and not previous.get('awaitEntry'):
         data=previous.copy()
         data['text']+='\n'+text.replace('\n',' ')
     else:
@@ -143,11 +155,17 @@ def interpret(bot,cfg,c,msg,stage,previous):
         pic=picture(bot,cfg,msg) if photo else ''
         data=dict(text=text.replace('\n',' ') or 'Запиши, что видно на фото. Если это еда, опиши блюдо.',
                   source=t.uid(),now=stamp,zone=z,pic=pic,prefs=cfg.get('prefs',{}))
+    if watch:data['watch']=watch
     if 'voice' in msg:data['voice']=True
     t.require(len(data['text'])<=4000,'Слишком длинная запись. Разделите её на части.')
     tz=journal.zone(data['zone'])
     stage[0]='разобрать запись с помощью Qwen'
-    if data.get('albumFiles'):
+    if watch and not data.get('albumFiles') and not data['pic'] and observations.norm(data['text']).strip(' .!') in ('есть','нет'):
+        name=observations.name_of(c,watch)
+        state=observations.norm(data['text']).strip(' .!')
+        result=dict(events=[dict(kind='Симптом',title=name+' · '+state,symptom=name,state=state,
+                    value=0 if state=='нет' else None,zone='',at=data['now'],end='',precision='точно')])
+    elif data.get('albumFiles'):
         stage[0]='загрузить альбом'
         pictures=[picture(bot,cfg,f) for f in data['albumFiles']]
         stage[0]='разобрать альбом с помощью Qwen'
@@ -229,6 +247,9 @@ def save(c,session,mid,prepared):
         c.execute('insert into tg_choices values(?,?,?,?,?)',(o['code'],session,mid,time.time()+900,json.dumps(o)))
     source=None
     answer=prepared.get('reply')
+    if 'watchOp' in prepared:
+        info=observations.perform(c,prepared['watchOp'])
+        answer=('Привязано · '+prepared['label'] if 'label' in prepared else 'Создано наблюдение')+' · '+info['name']
     if 'data' in prepared:
         data=prepared['data'];result=prepared['result'];source=data['source']
         tz=journal.zone(data['zone'])
@@ -247,6 +268,9 @@ def save(c,session,mid,prepared):
                 lines.append(e['at'].replace('T',' ')+(' → '+e['end'].replace('T',' ') if e['end'] else '')+
                              ' · '+e['kind']+' · '+e['title']+amount)
         answer='✅ Записано · '+str(len(lines))+' · '+data['zone']+'\n'+'\n'.join(lines)
+        if data.get('watch'):
+            name=observations.attach_source(c,data['watch'],source) if 'dose' in result else observations.name_of(c,data['watch'])
+            answer='Наблюдение «'+name+'»\n'+answer
         if result.get('notice'):answer+='\n'+result['notice']
     c.execute('update tg_inbox set source=?,answer=?,payload=null where session=? and mid=?',(source,answer[:3500],session,mid))
 
@@ -277,10 +301,12 @@ def process(bot,cfg):
                     with c:
                         c.execute('begin immediate')
                         save(c,session,mid,prepared)
+                except t.Invalid as err:
+                    with c:save(c,session,mid,dict(reply=str(err),clear=True))
                 except Exception:
                     with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
                 reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
-                if source:bot.changed(cfg)
+                if source or 'watchOp' in prepared:bot.changed(cfg)
         if reply=='':
             with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
             return True

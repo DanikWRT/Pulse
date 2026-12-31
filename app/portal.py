@@ -29,6 +29,17 @@ class Portal(r.Handler):
                 page=(r.root/'feed.html').read_text('utf-8-sig')
                 return self.reply(page.replace('__DIARY_SCOPE__',self.scope).encode())
             self.tz=journal.zone(self.headers.get('X-Zone','UTC'))
+            if p=='/observations' and post:
+                import observations
+                n=int(self.headers.get('Content-Length',0))
+                r.check(0<n<1048576)
+                args=json.loads(self.rfile.read(n))
+                try:
+                    with self.db() as c:
+                        c.execute('begin immediate')
+                        result=observations.perform(c,args)
+                    return self.reply(result)
+                except treatment.Invalid as ex:return self.reply(dict(error=str(ex)),400)
             if p=='/telegram' and post:
                 n=int(self.headers.get('Content-Length',0));r.check(0<n<16384)
                 try:

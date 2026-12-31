@@ -70,6 +70,28 @@ aside{top:80px}main,aside{min-width:0}#remind{margin:0 0 6px;background:#ffecd5;
 }
 @media(max-height:730px){.map svg{height:162px}.atlas{margin:4px 0}.rail{gap:3px}.rail button,.rail select{padding:4px 7px}.picks button{min-height:34px}.picks,.marks{margin:4px 0}.wellDetail{padding-top:4px}}
 
+#modal[data-watch]{width:min(94vw,740px);overflow-wrap:anywhere}
+.watch{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.watch .wPrimary,.watch [aria-pressed=true]{background:#126b59;color:white}
+.wHome{margin-top:8px}
+.wCard{display:grid;gap:8px;text-align:left;border:1px solid #dce8df;padding:12px;border-radius:16px;margin:6px 0;overflow-wrap:anywhere}
+.wCard button{justify-self:start}
+.wTwo,.wGrid,.wTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.wTabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.watch button{padding:9px;font-size:14px;min-height:42px}
+.watch input,.watch select,.watch textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.watch .row label{white-space:nowrap}
+.watch .wTwo select{padding:7px;font-size:14px}
+.watch input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#126b59}
+.watch form,.watch label{display:block}
+.watch form>*{margin-bottom:9px}
+.watch img{display:block;width:100%;border-radius:11px;cursor:zoom-in}
+.wTwo img{height:min(42vh,370px);object-fit:contain;background:#eef2ee;margin:8px 0}
+.wGrid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
+.wGrid img{aspect-ratio:1;object-fit:cover;cursor:pointer}
+.wGrid label:has(:checked) img{outline:3px solid #126b59}
+.watch small{display:block;margin:5px 0}
+#wResults{max-height:47dvh;overflow:auto}
 </style>
 <header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><div class="row"><button id="prefs" onclick="accountOpen()"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Аккаунт</button><button onclick="menuOpen()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Меню</button></div></header>
 <nav class="dock" aria-label="Дневник">
@@ -87,7 +109,7 @@ aside{top:80px}main,aside{min-width:0}#remind{margin:0 0 6px;background:#ffecd5;
 <textarea id="msg" placeholder="Напишите или наговорите, что ели, как спали и что чувствуете…"></textarea>
 <div id="question" hidden><strong id="askText" role="status"></strong><p>Ответьте кнопкой «Голос» или текстом.</p><input id="reply" class="wide" placeholder="Ответ" onkeydown="if(event.key==='Enter'&&this.value.trim())spoken(this.value)"><button id="respond" onclick="if($('reply').value.trim())spoken($('reply').value)">Ответить</button><button hidden id="medGo" onclick="clearVoice();plan(local().slice(0,10))">Открыть план</button><button onclick="clearVoice()">Изменить текст</button><button onclick="cancelSpoken()">Отмена</button></div><div id="thumb"></div><div class="row"><button id="mic" style="background:#b8e898;color:#173c36;font-size:16px" onclick="record()">◉ Голос</button><label class="file">＋ Фото<input hidden type="file" accept="image/*" multiple onchange="photo(this)"></label><button onclick="manual()">Вручную</button></div>
 <button class="main" id="send" onclick="extract()">Разобрать запись →</button><small id="hint" role="status"></small></section>
-<div class="launch"><button onclick="wellOpen()"><b>Самочувствие</b><small>Карта тела, сон, стул</small></button><button onclick="plan(entryTime().slice(0,10))"><b>План лечения</b><small>Приёмы и курсы</small></button></div>
+<div class="launch"><button onclick="wellOpen()"><b>Самочувствие</b><small>Карта тела, сон, стул</small></button><button onclick="plan(entryTime().slice(0,10))"><b>План лечения</b><small>Приёмы и курсы</small></button></div><button class="wide wHome" onclick="openWatch()">Мои наблюдения · Фотохронология</button>
 <section class="waterCard"><div class="row"><h2>Вода</h2><small id="water"></small></div><div class="wrap" id="drinkKeys"></div></section>
 </aside>
 <main><div hidden id="statsTools"><button class="wide main" onclick="insights()">✦ Найти закономерности за всё время</button><button class="wide" id="openHistory" onclick="patterns()">История до события · 7 / 14 дней</button></div><section id="patterns" hidden>
@@ -700,7 +722,7 @@ function say(s){$('notice').textContent=s;clearTimeout(timer);timer=setTimeout((
 async function api(path,body,zone=tz()){let r=await fetch('/'+path,body?{method:'POST',headers:{'X-Ritm':'1','X-Zone':zone,'X-Diary':diaryScope},body:body instanceof ArrayBuffer?body:JSON.stringify(body)}:{headers:{'X-Zone':zone,'X-Diary':diaryScope}}),a=await r.json();if(r.status===401)location.reload();if(!r.ok)throw Error(a.error||'Ошибка сервера');return a}
 async function statusCheck(){try{let a=await api('status');$('status').textContent=a.online?'● '+a.model:'○ Модель недоступна'}catch{$('status').textContent='○ Нет связи с моделью'}}
 function example(){startVoice=null;if($('msg').value&&!confirm('Заменить текст примером?'))return;$('msg').value='Вчера лёг около 23:40, сегодня встал в 7:20 разбитым. В 9 выпил 250 мл воды и съел омлет с сыром. Через полчаса заболел живот слева на 4 из 10.';voice=false}
-function show(html){$('modal').removeAttribute('data-well');$('modal').removeAttribute('data-rx');$('modal').innerHTML=html+'<p id="error" style="color:#b43e23"></p>';if(!$('modal').open)$('modal').showModal()}
+function show(html){$('modal').removeAttribute('data-watch');$('modal').removeAttribute('data-well');$('modal').removeAttribute('data-rx');$('modal').innerHTML=html+'<p id="error" style="color:#b43e23"></p>';if(!$('modal').open)$('modal').showModal()}
 const closeBtn='<button aria-label="Закрыть" onclick="$(\'modal\').close()">×</button>'
 function blank(kind='Заметка',title='',value=null,zone=''){return {kind,title,value,zone,at:entryTime(),end:'',precision:'точно'}}
 function source(events,mode='ручной',text='',image=''){return {source:crypto.randomUUID(),now:entryTime(),mode,text:text||events[0]?.title||'Ручной ввод',pic:image,events}}
@@ -838,8 +860,132 @@ function accountOpen(){
  <button class="wide" onclick="telegram()">Telegram и уведомления</button>
  <button class="wide" onclick="logout()">Выйти из аккаунта</button>`)
 }
+let watches=[],watchRows=[],track,linked,shots,pair,draftLinks,watchFiles
+const watchApi=(op,fields={})=>api('observations',{op,id:track?.id,...fields})
+const watchPics=e=>[...new Set([e.pic,...(e.photos||[])].filter(Boolean))]
+const watchStamp=e=>esc((e.at||e.created).slice(0,16).replace('T',' '))+(e.at?'':' · дата записи')
+const watchFail=err=>{if($('error'))$('error').textContent=err.message;else alert(err.message)}
+function watchPanel(title,body){
+ panel(title,'<div class="watch">'+body+'</div>')
+ $('modal').setAttribute('data-watch','')
+ $('modal').scrollTop=0
+}
+async function openWatch(id,tab=0){
+ try{
+  const [a]=await Promise.all([watchApi('list'),refresh()])
+  watches=a.items;watchRows=rows.slice()
+  track=watches.find(w=>w.id===id)
+  if(!track){
+   watchPanel('Мои наблюдения',`<form class="row" onsubmit="event.preventDefault();watchChange('create',{name:$('watchName').value})"><input id="watchName" placeholder="Например, покраснение" aria-label="Название наблюдения" required maxlength="64"><button class="wPrimary">Создать</button></form>
+   ${watches.map((w,i)=>{const list=watchRows.filter(e=>e.id in w.links)
+    return `<button class="wide wCard" onclick="openWatch(watches[${i}].id)"><b>${esc(w.name)}</b><small>Записей · ${list.length} ${list.length?' · '+watchStamp(list[0]):''}</small></button>`}).join('')||'<p>Создайте наблюдение и соберите в нём старые записи и фотографии. Одну запись можно добавить в несколько наблюдений.</p>'}
+   <small>В Telegram скажите «Создай наблюдение Кожа». Список и примеры команд — /watch.</small>`)
+   return
+  }
+  linked=watchRows.filter(e=>e.id in track.links)
+  const seen=new Set()
+  shots=linked.flatMap(e=>watchPics(e).filter(pic=>!seen.has(pic)&&(!track.links[e.id]||track.links[e.id].includes(pic))&&seen.add(pic)).map(pic=>({pic,e})))
+  pair=[shots.length-1,0]
+  watchDetail(tab)
+ }catch(err){watchFail(err)}
+}
+async function watchChange(op,fields,tab=0){
+ try{
+  const a=await watchApi(op,fields)
+  await openWatch(op==='remove'?null:a.id,tab)
+ }catch(err){watchFail(err)}
+}
+function watchDetail(tab=0){
+ watchPanel(track.name,`<div class="row"><button onclick="openWatch()">‹ Все наблюдения</button><button onclick="watchSettings()">Изменить</button></div>
+ <div class="wTwo"><button class="wPrimary" onclick="watchNew()">＋ Отметка</button><button onclick="watchSelect()">Привязать</button></div>
+ <div class="wTabs">${['Записи · '+linked.length,'Фото · '+shots.length,'Сравнить'].map((s,i)=>`<button aria-pressed="${tab===i}" onclick="watchDetail(${i})">${s}</button>`).join('')}</div>
+ ${tab===0?linked.map((e,i)=>`<div class="wCard"><small>${watchStamp(e)} · ${esc(e.kind)}</small><b>${desc(e)}</b>
+ <div class="wGrid">${shots.map(({pic,e:item},j)=>item===e?watchThumb(j):'').join('')}</div>
+ <button onclick="if(confirm('Убрать из наблюдения? Запись и фото останутся в дневнике.'))watchChange('unlink',{event:linked[${i}].id})">Отвязать</button></div>`).join('')||'<p>Нажмите «Привязать», чтобы выбрать записи и снимки из дневника.</p>':
+ tab===1?'<div class="wGrid">'+(shots.map((s,i)=>watchThumb(i,true)).join('')||'Пока нет снимков.')+'</div>':watchCompare()}
+ <small>В Telegram отправьте альбом, затем скажите «Наблюдение ${esc(track.name)}, …» и опишите состояние. Дни без записей не означают отсутствие симптома.</small>`)
+}
+function watchSettings(){
+ watchPanel('Настройки наблюдения',`<input id="watchName" maxlength="64" value="${esc(track.name)}"><div class="row"><button onclick="watchDetail()">Назад</button><button class="wPrimary" onclick="watchChange('rename',{name:$('watchName').value})">Сохранить</button></div><button onclick="if(confirm('Удалить наблюдение? Все исходные записи и фото останутся в дневнике.'))watchChange('remove')">Удалить наблюдение</button>`)
+}
+function watchThumb(i,label=false){
+ const {pic,e}=shots[i]
+ return `<div><img loading="lazy" src="${esc(pic)}" alt="${esc(e.title)}" onclick="zoom(this)">${label?`<small>${watchStamp(e)}<br>${esc(e.zone)}</small><button onclick="pair=[${i},${i===0?shots.length-1:0}];watchDetail(2)">Сравнить</button>`:''}</div>`
+}
+function watchCompare(){
+ if(shots.length<2)return '<p>Для сравнения привяжите хотя бы два снимка.</p>'
+ return '<div class="wTwo">'+pair.map((n,k)=>`<div><select aria-label="Снимок ${k+1}" onchange="pair[${k}]=+this.value;watchDetail(2)">${shots.map(({e},j)=>`<option value="${j}" ${j===n?'selected':''}>№${j+1} · ${dayOf(e).split('-').reverse().join('.')} ${(e.at||e.created).slice(11,16)} ${esc(e.zone||e.title)}</option>`).join('')}</select>
+ <img src="${esc(shots[n].pic)}" onclick="zoom(this)" alt="Снимок ${k+1}"><small>${watchStamp(shots[n].e)}</small>${desc(shots[n].e)}</div>`).join('')+'</div><small>Выберите дату и ракурс над каждым фото. Нажмите на снимок для увеличения.</small>'
+}
+function watchSelect(){
+ draftLinks=new Map()
+ watchPanel('Привязать из ленты',`<input type="search" id="wQuery" placeholder="Поиск по записям и участкам тела" oninput="watchFilter()">
+ <div class="row"><input type="date" id="wDate" onchange="watchFilter()"><label><input id="wOnly" type="checkbox" onchange="watchFilter()"> С фото</label></div>
+ <div class="wTwo"><button onclick="watchDetail()">Назад</button><button id="wLink" class="wPrimary" disabled onclick="watchChange('link',{entries:[...draftLinks.values()]})">Привязать</button></div>
+ <small>Выберите запись целиком или отметьте нужные снимки. Уже привязанные записи можно изменить.</small><div id="wResults"></div>`)
+ watchFilter()
+}
+function watchFilter(){
+ const q=$('wQuery').value.toLowerCase(),date=$('wDate').value
+ $('wResults').innerHTML=watchRows.map((e,i)=>{
+  const pics=watchPics(e)
+  if((date&&dayOf(e)!==date)||($('wOnly').checked&&!pics.length)||![e.title,e.zone,e.text,e.kind].join(' ').toLowerCase().includes(q))return ''
+  const active=draftLinks.has(i)||e.id in track.links
+  const chosen=draftLinks.has(i)?draftLinks.get(i).photos:track.links[e.id]
+  return `<div class="wCard"><label><input type="checkbox" id="wc${i}" ${active?'checked':''} ${e.id in track.links?'disabled':''} onchange="watchPick(${i},true)"> ${watchStamp(e)} · ${desc(e)}</label>
+  <div class="wGrid">${pics.map(p=>`<label><input type="checkbox" class="wp${i}" ${active&&(!chosen||chosen.includes(p))?'checked':''} onchange="watchPick(${i},false)"><img loading="lazy" src="${esc(p)}"></label>`).join('')}</div></div>`
+ }).join('')||'Нет совпадений'
+}
+function watchPick(i,whole){
+ const box=$('wc'+i),checks=[...document.querySelectorAll('.wp'+i)],e=watchRows[i]
+ if(whole)checks.forEach(c=>c.checked=box.checked)
+ else box.checked=true
+ const selected=watchPics(e).filter((p,j)=>checks[j].checked)
+ if(box.checked)draftLinks.set(i,{event:e.id,photos:selected.length===checks.length?null:selected})
+ else draftLinks.delete(i)
+ $('wLink').disabled=!draftLinks.size
+ $('wLink').textContent='Привязать · '+draftLinks.size
+}
+function watchNew(){
+ watchFiles=[]
+ watchPanel(track.name,`<form onsubmit="event.preventDefault();watchSave(this)">
+ <label>Когда<input type="datetime-local" required id="wAt" value="${entryTime()}"></label>
+ <select id="wState"><option value="">Заметка</option><option value="есть">Симптом есть</option><option value="нет">Симптом отсутствует</option></select>
+ <input id="wZone" placeholder="Участок тела" maxlength="80">
+ <textarea id="wNote" placeholder="Что заметили?" maxlength="400"></textarea>
+ <label>Добавить фото · до 10<input type="file" multiple accept="image/*" onchange="watchAdd(this)"></label><div class="wGrid" id="wPreview"></div>
+ <div class="wTwo"><button type="button" onclick="watchDetail()">Назад</button><button class="wPrimary">Сохранить</button></div></form>`)
+}
+async function watchAdd(input){
+ const list=watchFiles
+ input.disabled=true
+ const btn=input.form.querySelector('.wPrimary')
+ btn.disabled=true
+ try{
+  if(list.length+input.files.length>10)throw Error('До 10 фото на одну отметку')
+  for(const file of input.files)list.push(await resizeImage(file))
+ }catch(err){watchFail(err)}
+ finally{input.value='';btn.disabled=input.disabled=false;if(list===watchFiles&&$('wPreview'))watchPreview()}
+}
+function watchPreview(){
+ $('wPreview').innerHTML=watchFiles.map((p,i)=>`<div><img src="${p}" onclick="zoom(this)"><button type="button" onclick="watchFiles.splice(${i},1);watchPreview()">Убрать</button></div>`).join('')
+}
+async function watchSave(form){
+ const state=$('wState').value,note=$('wNote').value.trim(),title=[track.name,state==='нет'?'отсутствует':state,note].filter(Boolean).join(' · ')
+ if(!state&&!note&&!watchFiles.length)return watchFail(Error('Добавьте комментарий, снимок или выберите состояние.'))
+ const e=blank(state?'Симптом':'Заметка',title,state==='нет'?0:null,$('wZone').value.trim())
+ if(state)Object.assign(e,{symptom:track.name,state})
+ e.at=$('wAt').value;e.photos=watchFiles
+ const data=source([e]);data.watch=track.id
+ const btn=form.querySelector('.wPrimary')
+ btn.disabled=true
+ try{await api('save',data);await openWatch(data.watch);saved(data.source,title)}
+ catch(err){watchFail(err);btn.disabled=false}
+}
+
+
 function menuOpen(){
- panel('Меню',`<div class="menus">
+ panel('Меню',`<div class="menus"><button onclick="openWatch()">Мои наблюдения</button>
  <button onclick="accountOpen()">Вход в аккаунт</button>
  <button onclick="plan(entryTime().slice(0,10))">План лечения</button>
  <button onclick="wellOpen()">Самочувствие и карта тела</button>

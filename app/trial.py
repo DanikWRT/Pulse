@@ -76,6 +76,6 @@ def authorize(h,post):
     if h.headers.get('X-Diary',h.scope)!=h.scope:return h.reply({},401)
     if path=='/auth-info':return h.reply(dict(guest=True,bot=cfg['bot'],providers=[]))
     if post:
-        if path not in '/telegram /treatment /spoken /voice /save /parse /edit /delete /rx-read /rx-save /daily /history /scan /discover'.split():return h.reply({},403)
+        if path not in '/observations /telegram /treatment /spoken /voice /save /parse /edit /delete /rx-read /rx-save /daily /history /scan /discover'.split():return h.reply({},403)
     elif path not in ('/','/feed','/status') and not path.startswith('/photo/'):return h.reply({},403)
     return True
