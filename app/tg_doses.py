@@ -60,12 +60,17 @@ def propose(c,data,tz):
     if not options:
         if len(names)>1:return dict(reply='\n'.join(notices)+'\nНичего не записано.',clear=True)
         return
-    offer=dict(code=secrets.token_urlsafe(12),stamp=stamp,zone=tz.key,options=options,notices=notices,done={})
+    offer=dict(request=data['text'],reference=data['now'],code=secrets.token_urlsafe(12),stamp=stamp,zone=tz.key,options=options,notices=notices,done={})
     return dict(reply=message(offer),offer=offer,clear=True)
 
 def message(o):
     return '\n'.join(['Фактическое время · '+o['stamp'].replace('T',' ')+' · '+o['zone'],
         'Отметьте только то, что уже приняли. На кнопках время и количество из плана.']+o['notices']+list(o['done'].values()))
+
+def can_take_all(o):
+    options=o['options']
+    return (bool(o.get('request')) and not o['done'] and not o['notices']
+            and len(options)>=2 and len({s['med'] for s in options})==len(options))
 
 def markup(o):
     rows=[]
@@ -73,6 +78,8 @@ def markup(o):
         if s['med'] in o['done']:continue
         label=f"{s['name']} · {s['clock']} · {s['qty']} × {s['form']}"
         rows.append([dict(text=label,callback_data='dose:'+o['code']+':'+str(i))])
+    if can_take_all(o):
+        rows.append([dict(text='✅ Принял всё',callback_data='dose:'+o['code']+':all')])
     if rows:rows.append([dict(text='Завершить выбор',callback_data='dose:'+o['code']+':end')])
     return dict(inline_keyboard=rows)
 
@@ -82,9 +89,19 @@ def select(bot,cfg,c,op,msg):
     row=c.execute('select body from tg_choices where code=? and session=?',(code,cfg['session'])).fetchone()
     t.require(row,'Выбор завершён или устарел')
     o=json.loads(row[0])
-    if idx!='end':
+    selected=[]
+    if idx=='all':
+        stale='План или отметки изменились. Ничего не добавлено. Отправьте фразу заново.'
+        t.require(can_take_all(o),stale)
+        fresh=propose(c,dict(text=o['request'],now=o['reference']),journal.zone(o['zone']))
+        latest=(fresh or {}).get('offer')
+        t.require(latest and can_take_all(latest) and latest['stamp']==o['stamp']
+                  and latest['options']==o['options'],stale)
+        selected=o['options']
+    elif idx!='end':
         t.require(idx.isdecimal() and int(idx)<len(o['options']))
-        s=o['options'][int(idx)]
+        selected=[o['options'][int(idx)]]
+    for s in selected:
         t.require(s['med'] not in o['done'],'Этот препарат уже отмечен')
         actual=bot.get_slot(c,s['slot'])
         t.require(actual and not actual['event'] and not actual['skipped'] and
@@ -107,4 +124,5 @@ def select(bot,cfg,c,op,msg):
     bot.changed(cfg)
     try:bot.call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=body,reply_markup=keyboard)
     except bot.Failed:pass
+    if idx=='all':return 'Записано · '+str(len(selected))+' · '+o['stamp'][-5:]
     return 'Выбор завершён' if idx=='end' else 'Записано · '+o['stamp'][-5:]

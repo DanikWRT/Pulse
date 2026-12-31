@@ -358,6 +358,41 @@ def check(temp,guest_browser):
             try:bot.action(bob,q)
             except t.Invalid:pass
             else:raise AssertionError('duplicate choice')
+        assert not any('Принял всё' in row[0]['text'] for row in buttons)
+        with closing(members.database(bob)) as c,c:
+            group=[]
+            for name in ['Проба Один','Проба Два']:
+                ident=t.inventory(c,dict(name=name,form='таблетка',ingredient='Макет',alias='',mg='10'))['id']
+                group.append(ident)
+                t.course(c,dict(med=ident,start='2026-01-01',finish='2026-01-01',important=False,
+                                times=[dict(time='16:00',qty='1')]),journal.zone('Europe/Moscow'))
+        phrase='Принял проба один и проба два'
+        group_buttons=guest(bob,phrase,67)['reply_markup']['inline_keyboard']
+        q['data']=next(row[0]['callback_data'] for row in group_buttons if 'Принял всё' in row[0]['text'])
+        def refused():
+            try:bot.action(bob,q)
+            except t.Invalid:return
+            raise AssertionError('stale batch accepted')
+        with closing(members.database(bob)) as c,c:
+            slot=c.execute('select s.id,s.course from slots s join courses p on p.id=s.course where p.med=?',(group[1],)).fetchone()
+            extra=t.uid()
+            c.execute("insert into slots values(?,?,'2026-01-01','16:30','16:30','1',0)",(extra,slot[1]))
+        refused()
+        assert 'Принял всё' not in str(guest(bob,phrase,68))
+        with closing(members.database(bob)) as c,c:c.execute('delete from slots where id=?',(extra,))
+        real_record=t.record
+        def fail_second(c,a,zone):
+            if a['med']==group[1]:raise t.Invalid('test')
+            return real_record(c,a,zone)
+        with patch.object(t,'record',fail_second):refused()
+        with closing(members.database(bob)) as c:
+            assert not c.execute('select 1 from doses where med in (?,?)',group).fetchone()
+        now=now.replace(minute=49)
+        assert '2 · 15:47' in bot.action(bob,q)
+        refused()
+        with closing(members.database(bob)) as c:
+            assert c.execute('select count(*) from doses where med in (?,?)',group).fetchone()[0]==2
+        print('Telegram all doses OK')
         print('Telegram medicine dialog OK')
         import trial,portal,threading,http.client
         url='https://demo.trycloudflare.com'
