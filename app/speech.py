@@ -26,7 +26,7 @@ def match_name(m,original):
         if name in ('магний','магний хелат'):
             variant=re.search(r'\bмагни(?:й|я|ем|ю)\b',original)
             if variant:return variant
-        exact=re.search(r'(?<!\w)'+re.escape(name)+r'(?!\w)',original)
+        exact=re.search(r'(?<!\w)'+r'[\s‐‑–—-]+'.join(map(re.escape,re.split(r'[\s‐‑–—-]+',name)))+r'(?!\w)',original)
         if exact:return exact
         base=re.sub(r'\s*[,(-]?\s*\d+(?:[.,]\d+)?\s*(?:мг|mg)\s*\)?$','',name).strip()
         if not re.fullmatch('[а-я]{6,}',base):continue

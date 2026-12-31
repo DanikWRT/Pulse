@@ -5,13 +5,13 @@ from datetime import datetime
 import journal
 import members
 import ritm as r
-import speech
+import speech,tg_doses
 import diary_questions as questions
 import treatment as t
 
 wake=threading.Event()
 HELP=('Отправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
-      'Одно фото — одна запись. Пример: «Выпил 250 мл воды». '
+      'К альбому до 10 фото пришлите следом голосовое или текст. /album — разобрать без пояснения. Пример: «Выпил 250 мл воды». '
       'На вопрос можно ответить голосом или текстом в течение 15 минут.\n'
       'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
       '/today — сводка за день\n/drinks — напитки и алкоголь\n/water — вода\n/food — еда\n/meds — лекарства\n'
@@ -30,6 +30,8 @@ def init(c):
     ''')
 
 def clear(c):
+    tg_doses.setup(c)
+    c.execute('delete from tg_choices')
     c.execute('delete from tg_inbox')
     c.execute('delete from tg_question')
 
@@ -37,7 +39,7 @@ def enqueue(cfg,msg):
     chat=msg.get('chat',{})
     if not cfg.get('chat') or chat.get('type')!='private' or chat.get('id')!=cfg['chat'] or msg.get('from',{}).get('id')!=cfg['chat']:return
     if msg.get('date',0)<int(cfg['since']) or not msg.get('message_id'):return
-    data={k:msg[k] for k in ('date','text','caption','voice','photo','document') if k in msg}
+    data={k:msg[k] for k in ('date','text','caption','voice','photo','document','media_group_id') if k in msg}
     if not any(k in data for k in ('text','voice','photo','document')):return
     with closing(members.database(cfg)) as c,c:
         c.execute('insert or ignore into tg_inbox(session,mid,payload) values(?,?,?)',
@@ -100,7 +102,15 @@ def interpret(bot,cfg,c,msg,stage,previous):
     if command in ('/help','/start'):return dict(reply=HELP)
     if command in ('/cancel','/new') or text.lower() in ('отмена','отменить'):
         return dict(reply='Уточнение сброшено. Можно отправить новую запись.',clear=True)
-    if text.startswith('/') and command not in questions.COMMANDS and command!='/ask':return dict(reply=HELP)
+    if msg.get('media_group_id') and ('photo' in msg or 'document' in msg):
+        group=msg['media_group_id']
+        same=previous.get('album')==group
+        files=previous.get('files',[]) if same else []
+        t.require(len(files)<10,'В альбоме может быть до 10 фото.')
+        pending=dict(album=group,files=files+[msg],buttons=['/album','/cancel'])
+        return dict(pending=pending,reply='' if same else 'Получаю альбом. Пришлите описание голосом или текстом в течение 15 минут. /album — разобрать с подписью или без описания. /cancel — отменить.')
+    if command=='/album' and not previous.get('album'):return dict(reply='Сначала отправьте фотографии одним альбомом.')
+    if text.startswith('/') and command!='/album' and command not in questions.COMMANDS and command!='/ask':return dict(reply=HELP)
     photo='photo' in msg or 'document' in msg
     if 'voice' in msg:
         t.require(msg['voice'].get('duration',0)<=180,'Запишите голосовое до 3 минут.')
@@ -108,7 +118,7 @@ def interpret(bot,cfg,c,msg,stage,previous):
         stage[0]='распознать голосовое сообщение'
         text=decode_voice(audio)
     if text.lower().strip(' .!') in ('отмена','отменить'):return dict(reply='Отменено.',clear=True)
-    if questions.is_question(text):
+    if not photo and questions.is_question(text,bool(previous)):
         if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
         try:
             answer=questions.answer(c,text,msg['date'],journal.zone(cfg.get('zone','UTC')))
@@ -116,7 +126,15 @@ def interpret(bot,cfg,c,msg,stage,previous):
             return dict(reply=answer)
         except Exception:
             return dict(reply='Не удалось получить ответ. Записи не менялись. Попробуйте /today или уточните вопрос.')
-    if previous and not photo:
+    if previous.get('album') and not photo:
+        files=previous['files']
+        z=cfg.get('zone','UTC')
+        captions=[f['caption'] for f in files if f.get('caption')]
+        if command!='/album':captions.append(text)
+        stamp=datetime.fromtimestamp(files[0]['date'],journal.zone(z)).strftime('%Y-%m-%dT%H:%M')
+        data=dict(text=' '.join(captions).strip() or 'Опиши альбом как одно наблюдение.',source=t.uid(),now=stamp,zone=z,
+                  pic='',albumFiles=files,prefs=cfg.get('prefs',{}))
+    elif previous and not photo:
         data=previous.copy()
         data['text']+='\n'+text.replace('\n',' ')
     else:
@@ -129,7 +147,24 @@ def interpret(bot,cfg,c,msg,stage,previous):
     t.require(len(data['text'])<=4000,'Слишком длинная запись. Разделите её на части.')
     tz=journal.zone(data['zone'])
     stage[0]='разобрать запись с помощью Qwen'
-    if data['pic']:
+    if data.get('albumFiles'):
+        stage[0]='загрузить альбом'
+        pictures=[picture(bot,cfg,f) for f in data['albumFiles']]
+        stage[0]='разобрать альбом с помощью Qwen'
+        parsed=r.parse(data['text'],pictures,data['now'],data['prefs'],interactive=True)
+        if isinstance(parsed,dict):result=parsed
+        else:
+            symptoms=[e for e in parsed if e['kind']=='Симптом']
+            if len(symptoms)>1:
+                if len({e['at'] for e in symptoms})>1 or len({e.get('state') for e in symptoms})>1:
+                    return dict(reply='На снимках разные состояния или время. Уточните один симптом для всего альбома или отправьте /cancel.',pending=data)
+                first=symptoms[0]
+                first['title']=' · '.join(dict.fromkeys(e['title'] for e in symptoms))[:500]
+                first['zone']=', '.join(dict.fromkeys(e['zone'] for e in symptoms if e['zone']))[:80]
+                parsed=[first]+[e for e in parsed if e['kind']!='Симптом']
+            (symptoms or parsed)[0]['photos']=pictures
+            result=dict(events=parsed)
+    elif data['pic']:
         parsed=r.parse(data['text'],data['pic'],data['now'],data['prefs'],interactive=True)
         result=parsed if isinstance(parsed,dict) else dict(events=parsed)
     elif data.get('selectMed'):
@@ -154,6 +189,8 @@ def interpret(bot,cfg,c,msg,stage,previous):
             result=speech.selected(c,data,tz)
     elif data.get('chosenMed'):result=speech.selected(c,data,tz)
     else:
+        offer=tg_doses.propose(c,data,tz)
+        if offer:return offer
         result=speech.route(c,data,tz)
         if result.get('manual','').startswith(('Не нашёл препарат','Выберите препарат в справочнике')):
             options=[[med_label(i,m),m['id']] for i,m in enumerate(m for m in speech.meds(c) if m['form'] not in speech.SPECIAL)]
@@ -176,7 +213,7 @@ def interpret(bot,cfg,c,msg,stage,previous):
         if any(not e['at'] for e in events):result=dict(question='Когда это было?')
         elif any(e['kind']=='Вода' and e['value'] is None for e in events):result=dict(question='Сколько воды вы выпили?')
     if result.get('question'):
-        if not data['pic'] and data['text'].count('\n')>=(12 if 'choices' in result else 3):
+        if not data['pic'] and data['text'].count('\n')>=12:
             return dict(reply='Не удалось уточнить запись. Отправьте её заново одной фразой.',clear=True)
         data['buttons']=result.get('choices',[])
         return dict(reply=result['question']+'\nОтветьте текстом или голосом. /cancel — отменить.',pending=data)
@@ -186,6 +223,10 @@ def save(c,session,mid,prepared):
     if prepared.get('clear'):c.execute('delete from tg_question where session=?',(session,))
     if 'pending' in prepared:
         c.execute('insert or replace into tg_question values(?,?,?)',(session,time.time()+900,json.dumps(prepared['pending'],ensure_ascii=False)))
+    if 'offer' in prepared:
+        tg_doses.setup(c)
+        o=prepared['offer']
+        c.execute('insert into tg_choices values(?,?,?,?,?)',(o['code'],session,mid,time.time()+900,json.dumps(o)))
     source=None
     answer=prepared.get('reply')
     if 'data' in prepared:
@@ -226,7 +267,7 @@ def process(bot,cfg):
         row=c.execute('select mid,payload,answer,source from tg_inbox where session=? and done=0 order by mid limit 1',(session,)).fetchone()
         if not row:return False
         mid,payload,reply,source=row
-        if not reply:
+        if reply is None:
             try:prepared=prepare(bot,cfg,c,json.loads(payload))
             except t.Invalid as err:prepared=dict(reply=str(err))
             except Exception:prepared=dict(reply='Не удалось разобрать сообщение. Ничего не записано. Попробуйте ещё раз.')
@@ -240,11 +281,17 @@ def process(bot,cfg):
                     with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
                 reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
                 if source:bot.changed(cfg)
+        if reply=='':
+            with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
+            return True
         extra={}
         if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
         elif reply and not source:
+            with c:tg_doses.setup(c)
+            offered=c.execute('select body from tg_choices where session=? and mid=?',(session,mid)).fetchone()
+            if offered:extra=dict(reply_markup=tg_doses.markup(json.loads(offered[0])))
             pending=c.execute('select body from tg_question where session=? and expires>?',(session,time.time())).fetchone()
-            if pending:
+            if pending and not offered:
                 buttons=json.loads(pending[0]).get('buttons',[])
                 if buttons:
                     extra=dict(reply_markup=dict(keyboard=[[dict(text=x) for x in buttons[i:i+3]] for i in range(0,len(buttons),3)],

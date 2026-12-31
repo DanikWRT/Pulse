@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from contextlib import closing
 import ritm as r
 import treatment as t
-import journal,tg_diary,members
+import journal,tg_diary,members,tg_doses
 
 path=r.data/'telegram.json'
 lock=threading.RLock()
@@ -159,10 +159,19 @@ def title(s):
     return ('⚑ Важный приём\n' if s['important'] else '')+s['name']+' · '+s['qty']+' × '+s['form']+(
         ' · '+s['mg']+' мг на единицу' if s['mg']!='0' else '')+'\n'+s['day']+' · '+s['at']+' · '+s['tz']
 
-def keyboard(code,menu='main'):
+def keyboard(code,menu='main',slot=None,now=None):
     def btn(label,action):return dict(text=label,callback_data=code+':'+action)
     back=btn('Назад','main')
-    if menu=='delay':rows=[[btn('+'+str(n)+' мин',str(n)) for n in (15,30,60)],[back]]
+    if menu=='delay':
+        rows=[]
+        for prefix,base,tag in [('План',slot['day']+'T'+slot['at'],'p'),('Сейчас',now,'n')]:
+            buttons=[]
+            for n in (15,30,60):
+                new=(datetime.fromisoformat(base)+timedelta(minutes=n)).isoformat()[:16]
+                if new[:10]==slot['day'] and new>now:
+                    buttons.append(btn(f"{prefix} +{n} → {new[-5:]}",tag+str(n)+'_'+new[-5:]))
+            if buttons:rows.extend([[button] for button in buttons])
+        rows.append([back])
     elif menu=='confirm':rows=[[btn('Подтвердить пропуск','skip'),back]]
     else:rows=[[btn('✅ Принял по плану','take')],[btn('Перенести','delay'),btn('Пропустить','confirm')]]
     return dict(inline_keyboard=rows)
@@ -182,6 +191,9 @@ def action(cfg,q):
         return result
     with closing(members.database(cfg)) as c,c:
         c.execute('begin immediate')
+        if code=='dose':
+            import sys
+            return tg_doses.select(sys.modules[__name__],cfg,c,op,msg)
         rows=t.rows(c,'select * from tg_sent where code=? and msg=? and session=?',(code,msg.get('message_id'),cfg['session']))
         if not rows:return 'Уведомление устарело'
         row=rows[0];s=get_slot(c,row['slot'])
@@ -191,7 +203,7 @@ def action(cfg,q):
         t.require(s['day']+'T'+s['at']<=now,'Время ещё не наступило')
         if op in ('main','delay','confirm'):
             c.commit()
-            call(cfg,'editMessageReplyMarkup',chat_id=cfg['chat'],message_id=row['msg'],reply_markup=keyboard(code,op))
+            call(cfg,'editMessageReplyMarkup',chat_id=cfg['chat'],message_id=row['msg'],reply_markup=keyboard(code,op,s,now))
             return ''
         if op=='take':
             t.record(c,dict(med=s['med'],slot=s['id'],qty=s['qty'],at=now,source=t.uid(),text='Telegram · принято по плану'),tz)
@@ -199,8 +211,12 @@ def action(cfg,q):
         elif op=='skip':
             t.change_slot(c,dict(op='skip',id=s['id']))
             result='Пропуск отмечен'
-        elif op in ('15','30','60'):
-            new=datetime.fromisoformat(now)+timedelta(minutes=int(op))
+        elif op in ('15','30','60') or re.fullmatch(r'[pn](15|30|60)_\d\d:\d\d',op):
+            if '_' in op:
+                delta,clock=op.split('_')
+                new=datetime.fromisoformat(s['day']+'T'+clock)
+                if delta[0]=='p':t.require(new==datetime.fromisoformat(s['day']+'T'+s['at'])+timedelta(minutes=int(delta[1:])))
+            else:new=datetime.fromisoformat(s['day']+'T'+s['at'])+timedelta(minutes=int(op))
             t.require(new.date().isoformat()==s['day'],'Перенос возможен только в пределах дня.')
             clock=new.strftime('%H:%M')
             journal.convert(new.isoformat(),tz,journal.UTC)

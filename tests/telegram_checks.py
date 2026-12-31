@@ -44,7 +44,11 @@ def check(temp,guest_browser):
             assert 'записан' in press(0,'take')
             assert 'Принято' in press(0,'take')
             assert 'пропуск' in press(1,'skip').lower()
-            assert '12:30' in press(2,'30')
+            now=now.replace(minute=10)
+            press(2,'delay')
+            menu=str(log[-1][1]['reply_markup'])
+            assert 'План +30 → 12:30' in menu and 'Сейчас +30 → 12:40' in menu
+            assert '12:30' in press(2,'p30_12:30')
             assert 'Перенесено' in press(2,'take')
             t.perform(c,dict(op='skip',id=sent[3]['slot']),journal.zone('UTC'))
             c.commit()
@@ -129,6 +133,28 @@ def check(temp,guest_browser):
             assert send(115,text='/water')
             assert '320 мл' in log[-1][1]['text'],log[-1][1]['text']
         print('Read-only diary questions OK')
+        assert not diary.questions.is_question('В 8:00 это было, прошло когда встал',True)
+        assert not diary.questions.is_question('Запиши, когда я встал, болела голова')
+        assert diary.questions.is_question('Когда я ел?',True)
+        assert diary.questions.is_question('Сколько воды сегодня выпил',True)
+        with patch.object(r,'parse',mock_parse):
+            assert send(516,text='Болит')
+            assert send(517,text='В 08:00, когда встал, прошло')
+            assert 'Записано' in log[-1][1]['text']
+        def mock_images(text,pics,stamp,prefs,interactive):
+            assert len(pics)==2 and pics[0]!=pics[1] and 'плечо' in text
+            return [dict(kind='Симптом',title='Покраснение',zone=zone,at=stamp,end='',precision='точно',value=None) for zone in ['Плечо','Спина']]
+        with patch.object(diary,'fetch',side_effect=lambda bot,cfg,m:b'\xff\xd8\xff'+m['file_id'].encode()+b'\xff\xd9'),patch.object(diary,'decode_voice',return_value='плечо и спина'),patch.object(r,'parse',mock_images):
+            assert send(518,media_group_id='demo',photo=[dict(file_id='a',width=500,height=500)])
+            assert '/album' in log[-1][1]['text']
+            before=len(log)
+            assert send(519,media_group_id='demo',photo=[dict(file_id='b',width=500,height=500)])
+            assert len(log)==before
+            assert send(520,voice=dict(file_id='v',duration=5))
+            assert 'Записано · 1' in log[-1][1]['text'],log[-1]
+            with closing(r.db()) as c:
+                assert c.execute('select count(*) from event_images i join events e on e.id=i.event join tg_inbox t on t.source=e.source where t.mid=520').fetchone()[0]==2
+        print('Album and voice OK')
 
         import members
         def private(uid,text,mid=1):
@@ -316,6 +342,22 @@ def check(temp,guest_browser):
             partial=guest(bob,'Съел суп и выпил воды',63)['text']
             assert 'Записано · 1' in partial and 'Суп' in partial and 'Пропущено: Вода' in partial,partial
             assert 'Повторно не записано' in guest(bob,'Съел суп и выпил воды',64)['text']
+        with closing(members.database(bob)) as c,c:
+            for name,clock in [('Тест-Альфа','16:00'),('Примерин Бета','17:40'),('Третий','17:41')]:
+                mid=t.inventory(c,dict(name=name,form='таблетка',ingredient='Макет',alias='',mg='10'))['id']
+                t.course(c,dict(med=mid,start='2026-01-01',finish='2026-01-01',important=False,
+                                times=[dict(time=clock,qty='1')]),journal.zone('Europe/Moscow'))
+        offer=guest(bob,'Выпил тест альфа и примерин бета и третий по 1 шт',66)
+        buttons=offer['reply_markup']['inline_keyboard']
+        assert len(buttons)==3 and '16:00' in buttons[0][0]['text'] and '17:40' in buttons[1][0]['text'],offer
+        now=now.replace(minute=47)
+        for i in [0,1]:
+            q=dict(data=buttons[i][0]['callback_data'],message=dict(chat=dict(type='private',id=bob['chat']),message_id=888))
+            q['from']=dict(id=bob['chat'])
+            assert '15:40' in bot.action(bob,q)
+            try:bot.action(bob,q)
+            except t.Invalid:pass
+            else:raise AssertionError('duplicate choice')
         print('Telegram medicine dialog OK')
         import trial,portal,threading,http.client
         url='https://demo.trycloudflare.com'

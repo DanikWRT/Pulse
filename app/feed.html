@@ -709,7 +709,7 @@ async function extract(){if(uploading)return;if(voice&&config.instant!==false&&!
 let text=$('msg').value.trim();if(!text&&!pic)return $('msg').focus()
 let d=source([],voice?'голос + LLM':'LLM',text,pic);d.text=text;d.prefs=drinkPrefs();if(voice&&startVoice)d.now=entryTime(startVoice)
 $('send').disabled=true;$('hint').textContent='Разбираю события…'
-try{let a=await api('parse',d);d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
+try{let batch=[...extras];let a=await api('parse',{...d,extraPhotos:batch});if(pic!==d.pic||batch.length!==extras.length||batch.some((x,i)=>x!==extras[i]))throw Error('Фото изменились. Запустите разбор ещё раз.');d.events=a.events;$('hint').textContent='';openDraft(d,false,true)}
 catch(e){$('hint').textContent=e.message}finally{$('send').disabled=false;statusCheck()}}
 function openDraft(d,expand=false,clear=false,id=null){if(uploading)return
  if(id)d.events[0].photos=[...(d.events[0].photos||[])]
@@ -993,9 +993,40 @@ html+=`<article class="event"><div class="row"><span class="tag ${e.kind==='Во
 $('feed').innerHTML=html?html+'</div>':`<section class="empty"><svg width="145" height="85" viewBox="0 0 145 85"><circle cx="72" cy="43" r="41" fill="#e1f1e4"/><path d="M5 46H43L56 26L71 65L86 13L99 46H139" fill="none" stroke="#43987c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>${rows.length?'Нет подходящих событий':'Ваша первая запись'}</h2><p>${rows.length?'Измените фильтр или поисковый запрос.':'Попробуйте пример с завтраком, сном и самочувствием. До сохранения можно всё исправить.'}</p>${rows.length?'':'<button onclick="homeTab(\'write\');example();$(\'msg\').focus()">Подставить пример</button>'}</section>`}
 async function refresh(){rows=await api('feed');render();reminder()}
 function zoom(img){$('viewer').innerHTML='<img src="'+img.src+'">';$('viewer').showModal()}
+async function describeAngles(key,button){
+ const item=key==='well'?currentItem():draft.events[key]
+ const sources=[...(item.photos||[])]
+ if(key!=='well'&&editing&&draft.pic)sources.unshift(draft.pic)
+ if(!sources.length)return
+ const initial=key==='well'?item.note:item.title
+ button.disabled=true;button.textContent='Qwen…'
+ try{
+  const pictures=[]
+  for(const src of sources){
+   if(src.startsWith('data:image/jpeg;')){pictures.push(src);continue}
+   if(!src.startsWith('/photo/'))throw Error()
+   const r=await fetch(src,{headers:{'X-Diary':diaryScope}})
+   if(!r.ok)throw Error()
+   pictures.push(await resizeImage(await r.blob()))
+  }
+  const text=[item.zone,item.sym,item.value===0?'отсутствует':'',initial].filter(Boolean).join(' · ')
+  const a=await api('parse',{text,now:key==='well'?well.at:item.at||entryTime(),prefs:drinkPrefs(),pic:pictures[0],extraPhotos:pictures.slice(1)})
+  if(!button.isConnected)return
+  const description=a.events.map(e=>e.title).join(' · ')
+  const max=key==='well'?300:500
+  const next=prompt('Проверьте описание перед заменой текста. Дата, зона и оценки сохранятся.',description)
+  if(next?.trim()){
+   if(next.length>max)return alert('Сократите описание до '+max+' символов. Исходная запись сохранена.')
+   if(key==='well'){item.note=next.trim();paintWell()}
+   else{item.title=next.trim();draw(true)}
+  }
+ }catch{if(button.isConnected)alert('Не удалось разобрать фото. Их можно сохранить с вашим описанием.')}
+ finally{button.disabled=false;button.textContent='Разобрать фото с Qwen'}
+}
+
 function photoControl(key,list){
  const k=typeof key==='number'?key:"'well'"
- return `<div class="angles"><label class="camera">＋ Фото${list.length?' · '+list.length:''}<input hidden type="file" accept="image/*" multiple onchange="addAngles(this,${k})"></label>${list.map((src,i)=>`<span><img src="${esc(src)}" alt="Фото ${i+1}" onclick="zoom(this)"><button aria-label="Убрать фото ${i+1}" onclick="dropAngle(${k},${i})">×</button></span>`).join('')}</div>`
+ return `<div style="min-width:0"><div class="angles"><label class="camera">＋ Фото${list.length?' · '+list.length:''}<input hidden type="file" accept="image/*" multiple onchange="addAngles(this,${k})"></label>${list.map((src,i)=>`<span><img src="${esc(src)}" alt="Фото ${i+1}" onclick="zoom(this)"><button aria-label="Убрать фото ${i+1}" onclick="dropAngle(${k},${i})">×</button></span>`).join('')}</div>${list.length||(key!=='well'&&editing&&draft.pic)?'<button class="plain" onclick="describeAngles('+k+',this)">Разобрать фото с Qwen</button>':''}</div>`
 }
 function dropAngle(key,i){
  if(key==='well'){currentItem().photos.splice(i,1);paintWell()}
@@ -1036,7 +1067,7 @@ async function addAngles(el,key){
  }
 }
 function drawPhotos(){
- $('thumb').innerHTML=pic?`<small>Для разбора используется первое фото. Снимки прикрепятся к первому симптому или первому событию.</small><div class="angles">${[pic,...extras].map((src,i)=>`<span><img alt="Фото ${i+1}" src="${src}" onclick="zoom(this)"><button aria-label="Убрать фото ${i+1}" onclick="removePhoto(${i})">×</button></span>`).join('')}</div>`:''
+ $('thumb').innerHTML=pic?`<small>Qwen разберёт все фото вместе. Снимки прикрепятся к первому симптому или первому событию.</small><div class="angles">${[pic,...extras].map((src,i)=>`<span><img alt="Фото ${i+1}" src="${src}" onclick="zoom(this)"><button aria-label="Убрать фото ${i+1}" onclick="removePhoto(${i})">×</button></span>`).join('')}</div>`:''
 }
 function removePhoto(i){
  if(i===undefined){pic='';extras=[]}

@@ -71,7 +71,12 @@ def parse(text,pic,now,prefs,interactive=False):
 Это голосовой дневник. Первая строка — сообщение, следующие строки — ответы на вопросы. Объедини их в один набор событий, не дублируй записи. Если смысл, количество или время противоречивы, фраза оборвалась, ввод непонятен, действие лишь планируется или есть вопрос вместо факта, выдай только {"question":"один короткий уточняющий вопрос по-русски"}. Если сказано "выпил воды" без объёма или ёмкости — спроси сколько. Для воды приложение знает размеры личных ёмкостей. Если не сказано время — это сейчас, не спрашивай время. Простая фраза "проснулся" достаточна. Без числовой оценки самочувствия или боли вопрос не нужен. Лекарства только kind Лекарство."""
     prompt+=' Один приём пищи в одно время объединяй в одно событие Еда. В title до 450 символов, в foods до 25 тегов. Для Еда value всегда null, количество и вес передавай в title. Не добавляй других полей.'
     prompt+=''' Разделяй приём пищи и каждый напиток на самостоятельные события, даже если пили за едой. Определи по смыслу любые продукты, блюда и жидкости, в том числе редкие и брендовые. Супы и жидкие блюда — Еда. Чай, кофе, соки, молочные, спортивные, сладкие и безалкогольные напитки — Напиток. Любой алкогольный напиток, даже разведённый — Алкоголь. Алкоголь, Напиток и Вода взаимоисключающие для одной порции. Только чистая вода учитывается как Вода. Не превращай неизвестную жидкость в воду. Если непонятно, что выпито, уточни. Для каждого напитка в title обязательно назови сам напиток, тару и явно названный объём, в value передай общий выпитый объём в мл или null. Не выдумывай размер бокала и крепость. Объём без «по» относится ко всей порции. Не требуй объём для чая, кофе, алкоголя и прочих напитков. Лекарства не относятся к напиткам.'''
-    content=text if not pic else [{'type':'text','text':text or 'Опиши фото дневника'},{'type':'image_url','image_url':{'url':pic}}]
+    photos=pic if isinstance(pic,list) else [pic] if pic else []
+    if len(photos)>1:
+        prompt+=' Все фотографии относятся к одному сообщению. Сопоставь все ракурсы. Один симптом на нескольких снимках и участках тела запиши один раз, перечисли участки в title. Не дублируй одну порцию еды. Не ставь диагноз по фото. Описание человека приоритетно.'
+    if interactive:
+        prompt+=' Ответы на уточнения дополняют запись, последняя поправка важнее предыдущей. Если симптом прошёл, сохрани эпизод в прошлом, а не только отсутствие сейчас. Если названо время прекращения, но неизвестно начало, запиши это время примерно, поясни в title и не выдумывай длительность. Сегодня и вчера отсчитывай от указанного текущего времени.'
+    content=text if not photos else [{'type':'text','text':text or 'Опиши фото дневника'}]+[{'type':'image_url','image_url':{'url':image}} for image in photos]
     p=dict(model=model,messages=[dict(role='system',content=prompt),dict(role='user',content=content)],temperature=0,max_tokens=2200,reasoning_effort='none',stream=False)
     try:return parse_response(p,text,pic,now,prefs,interactive)
     except (ValueError,TypeError,KeyError,IndexError,AssertionError):
@@ -116,7 +121,7 @@ def attachments(c,eid,images):
             old.remove(key)
             c.execute('update event_images set position=? where id=?',(pos,key))
         else:
-            check(item.startswith('data:image/jpeg;base64,') and len(item)<2000000)
+            check(item.startswith('data:image/jpeg;base64,') and len(item)<5700000)
             raw=base64.b64decode(item[23:],validate=True)
             check(raw.startswith(b'\xff\xd8\xff') and raw.endswith(b'\xff\xd9'))
             c.execute('insert into event_images values(?,?,?,?)',(str(uuid.uuid4()),eid,pos,raw))
@@ -163,7 +168,7 @@ class Handler(BaseHTTPRequestHandler):
                         rows=c.execute('select e.id,e.body,s.text,s.photo,s.created,s.mode,s.model,s.id from events e join sources s on s.id=e.source order by coalesce(nullif(json_extract(e.body,"$.at"),""),s.created) desc,e.rowid desc').fetchall()
                     return self.reply([dict(**json.loads(b),id=i,text=t,pic=p,created=d,mode=m,model=l,source=s) for i,b,t,p,d,m,l,s in rows])
             else:
-                n=int(self.headers.get('Content-Length',0));check(0<n<(24000000 if path in ('/save','/edit') else 6000000))
+                n=int(self.headers.get('Content-Length',0));check(0<n<(24000000 if path in ('/save','/edit','/parse') else 6000000))
                 body=self.rfile.read(n)
                 if path=='/voice':
                     check(n%2==0)
@@ -186,6 +191,12 @@ class Handler(BaseHTTPRequestHandler):
                 check(type(t)==str and len(t)<=6000 and (t.strip() or pic))
                 check(not pic or (re.fullmatch('data:image/jpeg;base64,[A-Za-z0-9+/=]+',pic) and base64.b64decode(pic.split(',')[1],validate=True).startswith(b'\xff\xd8')))
                 if path=='/parse':
+                    extra=a.get('extraPhotos',[])
+                    if extra:
+                        check(pic and isinstance(extra,list) and len(extra)<=9)
+                        for image in extra:
+                            check(isinstance(image,str) and len(image)<2000000 and image.startswith('data:image/jpeg;base64,') and base64.b64decode(image[23:],validate=True).startswith(b'\xff\xd8'))
+                        pic=[pic,*extra]
                     try:return self.reply(dict(events=parse(t,pic,now,a.get('prefs',{})),model=model))
                     except Exception as ex:
                         print('parse:',type(ex).__name__,getattr(ex,'code',''),flush=True)
