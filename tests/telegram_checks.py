@@ -259,6 +259,26 @@ def check(temp,guest_browser):
             web('observations',cmd)
             web('observations',dict(op='link',id=key,entries=[dict(event=b['id'],photos=[x])]),400)
             assert web('observations',dict(op='list'))['items'][0]['links']=={a['id']:[x]}
+            review=dict(op='review',id=key)
+            other('observations',review,400)
+            assert web('observations',review)['total']==0
+            earlier=t.uid()
+            web('save',dict(source=earlier,mode='ручной',text='test',now=event['at'],watch=key,events=[
+                dict(symptom,at='2025-12-30T12:15',photos=[angle]),
+                dict(symptom,zone='Спина',photos=[angle])]))
+            import photo_review
+            def vision(endpoint,payload,timeout):
+                content=payload['messages'][1]['content']
+                assert len([p for p in content if p['type']=='image_url'])==2
+                return json.dumps(dict(choices=[dict(message=dict(content=json.dumps(dict(
+                    reason='ok',red='less',area='same',spots='unknown',texture='unknown'))))]))
+            with patch.object(r,'call',side_effect=vision) as model:
+                with closing(members.database(alice)) as c:result=photo_review.review(c,key,journal.zone('UTC'))
+                assert result['done'] and result['ignored']==1 and result['total']==1,result
+                assert result['rows'][0]['changes']['Краснота']=='less' and not result['stats']['tests']
+                assert web('observations',review)==result and model.call_count==1
+            web('treatment',dict(op='undo',source=earlier))
+            assert not web('observations',review)['rows']
             web('edit',dict(id=a['id'],event=dict(symptom,photos=[x]*2)),400)
             web('edit',dict(id=a['id'],event=dict(symptom,photos=[angle]*11)),400)
             web('edit',dict(id=a['id'],event=dict(symptom,photos=[x,angle])))
@@ -333,6 +353,18 @@ def check(temp,guest_browser):
             diary.undo(c,bob['session'],source)
             assert not c.execute('select 1 from doses where med=?',(salt,)).fetchone()
             assert not c.execute('select 1 from events where source=?',(source,)).fetchone()
+        with closing(members.database(bob)) as c,c:
+            demo_med=t.inventory(c,dict(name='НЕОБУТИН',form='таблетка',ingredient='Макет',alias='',mg='200'))['id']
+        import hydration
+        assert hydration.simple_water('половиной стакана воды',dict(glass=320),'2026-01-01T10:00')['value']==160
+        with patch.object(r,'parse',side_effect=AssertionError('unexpected model call')):
+            ans=guest(bob,'необудит 1 таблетку выпил, запил половиной стакана воды',551)['text']
+            assert 'Вы имели в виду' in ans,ans
+            ans=guest(bob,'Да',552)['text']
+            assert '125 мл' in ans and '200 мг' in ans,ans
+        with closing(members.database(bob)) as c,c:
+            diary.undo(c,bob['session'],c.execute('select source from tg_inbox where mid=552').fetchone()[0])
+            c.execute('update meds set active=0 where id=?',(demo_med,))
         both='Принял одну таблетку магния хелат, запил полной кружкой воды.'
         assert '50 мг' in guest(bob,'Принял одну таблетку магния',56)['text']
         now=now.replace(minute=40)

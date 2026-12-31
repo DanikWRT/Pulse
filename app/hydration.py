@@ -111,6 +111,7 @@ def beverage(e,text,prefs,single):
 def simple_water(text,prefs,stamp):
     """Match only a single water fact without a time, negation or other action."""
     line=text.lower().replace('ё','е').strip().rstrip('.!')
+    line=re.sub(r'\bполовин(?:ой|ою)\b','половина',line)
     if drink_kind(line) in ('Алкоголь','Напиток'):return None
     if len(line)>180 or re.search(r'[?:\n]|\b(?:не|нет|или|буду|хочу|через|вчера|завтра|назад|утром|вечером)\b',line):
         return None

@@ -200,6 +200,15 @@ def interpret(bot,cfg,c,msg,stage,previous):
             data.pop('selectMed')
             data['chosenMed']=ident
             initial=speech.norm(data['text'].split('\n')[0]).strip(' .!')
+            initial,_=speech.parse_when(initial,data['now'],tz)
+            drink=re.search(r'\bзапил[аи]?\s+.*\bвод(?:ы|у|ой|ою|а)\b.*$',initial)
+            if drink:
+                prefix=initial[:drink.start()].rstrip(' ,.')
+                prefix=re.sub(r'\s+и$','',prefix)
+                qty=re.fullmatch(r'(?:я )?(?:(?:принял[а]?|выпил[а]?) )?(?:[а-я-]+ )?((?:одну|1|две|2|половину|0[,.]5) (?:таблетк[уи]|капсул[уы]))(?: [а-я-]+)?(?: (?:принял[а]?|выпил[а]?))?',prefix)
+                if not qty or re.search(r'\b(?:не|нет|забыл|потом|нужно|завтра|или|буду|надо)\b|\?',initial):
+                    return dict(reply='Повторите название, количество и объём воды одной фразой. Ничего не записано.',clear=True)
+                data['explicitUnit']=' '+qty[1]+' '+drink[0]
             unit=re.fullmatch(r'(?:я )?(?:принял[а]?|выпил[а]?) (?:одну|1) (таблетку|капсулу) [а-я-]+',initial)
             if unit and med['form']==unit[1][:-1]+'а':
                 data['explicitUnit']=' одну '+unit[1]

@@ -22,4 +22,14 @@ assert run()['recent']['n']==0 and not run()['ready']
 a['factor']='fried'
 for n in range(8,14):db.execute('insert into daily values(?,?)',(day(n),n%2))
 assert run()['recent']['avg']==0.5 and not run()['ready']
+# A visual signal is distinct from self-reported symptoms. Missing data cannot serve as controls.
+import journal
+days=[t-timedelta(days=i*10) for i in range(6)]
+visual={'demo':{d:int(i%2==0) for i,d in enumerate(days)}}
+series=[dict(kind='Еда',value=None,at=(d-timedelta(days=k)).isoformat()+'T12:00',
+             foods=['a' if i%2==0 else 'b']) for i,d in enumerate(days) for k in (1,2,3)]
+def rank(data):return [0]
+report=journal.discover(series,t,rank,visual=visual)
+assert report['ranked'] and report['results'][0]['n']==[3,3] and report['results'][0]['outcome']=='demo'
+assert not journal.discover(series[1:],t,rank,visual=visual)['results']
 print('history OK')

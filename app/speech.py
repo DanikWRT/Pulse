@@ -39,7 +39,7 @@ def match_name(m,original):
     return None
 
 def sound_match(m,line):
-    # A single unstressed о/а substitution can only trigger a question.
+    # ASR variants can only trigger a question.
     for phrase in (m['name'],m.get('alias')):
         if not phrase:continue
         stem=re.sub(r'\s*\d+(?:[.,]\d+)?\s*(?:мг|mg)$','',norm(phrase)).strip()
@@ -47,6 +47,7 @@ def sound_match(m,line):
         for word in re.finditer(r'\b[а-я]+\b',line):
             token=word[0]
             if token.endswith(('а','у','е')) and len(token)==len(stem)+1:token=token[:-1]
+            if stem=='необутин' and token=='необудит':return word
             if len(token)!=len(stem):continue
             diffs=[{a,b} for a,b in zip(token,stem) if a!=b]
             if diffs==[{'а','о'}]:return word
@@ -98,7 +99,7 @@ def medicine(c,a,tz,m,match,uncertain,original,answers):
         return dict(manual='Не записано. Если приём уже состоялся, скажите название, количество и время одной фразой.')
     water=None
     after=original[match.end():]
-    drink=re.search(r'\b(?:запил[аи]?|выпил[аи]?)\s+(.+)$',after)
+    drink=re.search(r'\bзапил[аи]?\s+(.+)$',after) or re.search(r'\bвыпил[аи]?\s+(.+)$',after)
     if drink and re.search(r'\bвод(?:ы|у|ой|ою|а)\b',drink[1]):
         from hydration import simple_water
         liquid=re.sub(r'\bвод(?:ой|ою)\b','воды',drink[1])

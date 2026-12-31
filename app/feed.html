@@ -92,6 +92,10 @@ aside{top:80px}main,aside{min-width:0}#remind{margin:0 0 6px;background:#ffecd5;
 .wGrid label:has(:checked) img{outline:3px solid #126b59}
 .watch small{display:block;margin:5px 0}
 #wResults{max-height:47dvh;overflow:auto}
+#wReview{background:#edf5f2;padding:12px;border-radius:14px}
+#wReview summary{cursor:pointer;font-weight:600;line-height:1.55;color:#125948}
+#wReview .wCard{background:white}
+#wReview .wGrid img{height:auto;aspect-ratio:1;object-fit:contain}
 </style>
 <header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><div class="row"><button id="prefs" onclick="accountOpen()"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Аккаунт</button><button onclick="menuOpen()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Меню</button></div></header>
 <nav class="dock" aria-label="Дневник">
@@ -886,7 +890,10 @@ async function openWatch(id,tab=0){
   const seen=new Set()
   shots=linked.flatMap(e=>watchPics(e).filter(pic=>!seen.has(pic)&&(!track.links[e.id]||track.links[e.id].includes(pic))&&seen.add(pic)).map(pic=>({pic,e})))
   pair=[shots.length-1,0]
+  visualOpen=false
+  visualState={rows:[],total:0}
   watchDetail(tab)
+  if(shots.length>=2)visualRun(visualState)
  }catch(err){watchFail(err)}
 }
 async function watchChange(op,fields,tab=0){
@@ -895,15 +902,79 @@ async function watchChange(op,fields,tab=0){
   await openWatch(op==='remove'?null:a.id,tab)
  }catch(err){watchFail(err)}
 }
+let visualState,visualOpen=false
+function visualPair(i){
+ const p=visualState.rows[i]
+ pair=[p.before,p.after].map(urls=>shots.findIndex(s=>urls.includes(s.pic)))
+ if(pair.includes(-1))return openWatch(track.id)
+ visualOpen=false
+ watchDetail(2)
+}
+function visualContext(p){
+ const from=new Date(p.end+'T12:00Z')
+ from.setUTCDate(from.getUTCDate()-3)
+ const start=from.toISOString().slice(0,10)
+ const events=watchRows.filter(e=>{
+  const stamp=e.kind==='Сон'&&e.end?e.end:e.at
+  return stamp&&stamp.slice(0,10)>=start&&stamp.slice(0,10)<p.end&&['Сон','Еда','Лекарство','Алкоголь','Напиток','Вода','Самочувствие'].includes(e.kind)
+ })
+ return `<details><summary>Дневник за 3 дня до позднего фото · ${events.length}</summary>${events.map(e=>`<p><small>${watchStamp(e)} · ${esc(e.kind)}</small>${desc(e)}</p>`).join('')||'Записей нет'}</details>`
+}
+function visualReport(){
+ const box=$('wReview'),v=visualState
+ if(!box||!v)return
+ const status=v.failed?'Анализ прерван':v.done?'Сравнений · '+v.total:'Сравниваю снимки… '+v.rows.length+(v.total?' из '+v.total:'')
+ const labels={more:'больше',less:'меньше',same:'без заметных изменений'}
+ box.innerHTML=`<summary>Qwen · ${status}</summary>
+ <small>Только видимые различия. Свет и ракурс могут исказить результат. Оценка модели может ошибаться.</small>
+ ${v.failed?'<button onclick="openWatch(track.id)">Повторить анализ</button>':''}
+ ${v.ignored?`<small>Вне сравнения · ${v.ignored} фото. Нужны отметки или симптомы за разные даты с одинаковым названием одного участка тела. Область можно изменить в ленте.</small>`:''}
+ ${v.done&&!v.total?'<p>Добавьте снимки одного участка за две разные даты.</p>':''}
+ ${v.done&&v.total?`<h3>Совпадения в дневнике</h3>
+ ${v.stats.results.map(x=>`<div class="wCard"><b>${esc(x.outcome)}</b>${esc(x.factor)}<br>За ${x.lag+1}–${x.width+x.lag} дн. до снимка<br>
+ При изменении · ${x.means[0]} (${x.n[0]} эп.)<br>Без изменения · ${x.means[1]} (${x.n[1]} эп.)
+ <details><summary>Даты снимков</summary>Изменение · ${x.days[0].join(', ')}<br>Без изменения · ${x.days[1].join(', ')}</details></div>`).join('')||
+ (v.stats.tests?'Устойчивых повторений не найдено.':'Мало данных. Нужно хотя бы по три разнесённых во времени сравнения с изменением и без него, с записями за 80% дней в каждом периоде.')}
+ <small>Сравниваются дни до второго снимка. В статистику входят пары с интервалом до 7 дней. Точное время изменения неизвестно. Проверено вариантов · ${v.stats.tests}. Совпадения могут быть случайными. Не меняйте лечение по этим результатам.</small>`:''}
+ ${v.rows.map((p,i)=>`<div class="wCard"><b>${esc(p.zone)}</b><small>${p.start} → ${p.end}</small>
+ <div class="wTwo">${[p.before,p.after].map(list=>`<div class="wGrid">${list.map(u=>`<img loading="lazy" src="${esc(u)}" onclick="zoom(this)" alt="Снимок">`).join('')}</div>`).join('')}</div>
+ ${p.issue?'Не сравниваю · '+esc(p.issue):Object.entries(p.changes).map(([k,val])=>esc(k)+' · '+labels[val]).join('<br>')}
+ <button onclick="visualPair(${i})">Открыть пару</button>
+ ${visualContext(p)}</div>`).join('')}`
+ box.open=visualOpen
+ box.ontoggle=()=>{if(box.isConnected)visualOpen=box.open}
+}
+async function visualRun(snapshot){
+ let retries=0
+ while(visualState===snapshot&&$('modal').open&&$('wReview')){
+  try{
+   const next=await watchApi('review')
+   if(snapshot!==visualState)return
+   if(next.busy){
+    if(++retries>50)throw Error()
+    await new Promise(resolve=>setTimeout(resolve,2000))
+    continue
+   }
+   Object.assign(snapshot,next)
+   visualReport()
+   if(next.done||next.failed)return
+   retries=0
+  }catch(err){if(snapshot===visualState){snapshot.failed=true;visualReport()}return}
+ }
+}
+
+
 function watchDetail(tab=0){
  watchPanel(track.name,`<div class="row"><button onclick="openWatch()">‹ Все наблюдения</button><button onclick="watchSettings()">Изменить</button></div>
  <div class="wTwo"><button class="wPrimary" onclick="watchNew()">＋ Отметка</button><button onclick="watchSelect()">Привязать</button></div>
  <div class="wTabs">${['Записи · '+linked.length,'Фото · '+shots.length,'Сравнить'].map((s,i)=>`<button aria-pressed="${tab===i}" onclick="watchDetail(${i})">${s}</button>`).join('')}</div>
+ ${shots.length>=2?'<details id="wReview"></details>':''}
  ${tab===0?linked.map((e,i)=>`<div class="wCard"><small>${watchStamp(e)} · ${esc(e.kind)}</small><b>${desc(e)}</b>
  <div class="wGrid">${shots.map(({pic,e:item},j)=>item===e?watchThumb(j):'').join('')}</div>
  <button onclick="if(confirm('Убрать из наблюдения? Запись и фото останутся в дневнике.'))watchChange('unlink',{event:linked[${i}].id})">Отвязать</button></div>`).join('')||'<p>Нажмите «Привязать», чтобы выбрать записи и снимки из дневника.</p>':
  tab===1?'<div class="wGrid">'+(shots.map((s,i)=>watchThumb(i,true)).join('')||'Пока нет снимков.')+'</div>':watchCompare()}
  <small>В Telegram отправьте альбом, затем скажите «Наблюдение ${esc(track.name)}, …» и опишите состояние. Дни без записей не означают отсутствие симптома.</small>`)
+ visualReport()
 }
 function watchSettings(){
  watchPanel('Настройки наблюдения',`<input id="watchName" maxlength="64" value="${esc(track.name)}"><div class="row"><button onclick="watchDetail()">Назад</button><button class="wPrimary" onclick="watchChange('rename',{name:$('watchName').value})">Сохранить</button></div><button onclick="if(confirm('Удалить наблюдение? Все исходные записи и фото останутся в дневнике.'))watchChange('remove')">Удалить наблюдение</button>`)

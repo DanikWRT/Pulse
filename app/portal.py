@@ -35,6 +35,9 @@ class Portal(r.Handler):
                 r.check(0<n<1048576)
                 args=json.loads(self.rfile.read(n))
                 try:
+                    if args.get('op')=='review':
+                        import photo_review
+                        with self.db() as c:return self.reply(photo_review.review(c,args['id'],self.tz))
                     with self.db() as c:
                         c.execute('begin immediate')
                         result=observations.perform(c,args)

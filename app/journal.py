@@ -52,7 +52,7 @@ def enrich(e,text,now,prefs,single):
     else:e.pop('foods',None)
     return e
 
-def discover(events,until,rank,meds=None):
+def discover(events,until,rank,meds=None,visual=None):
     # All dated records, aggregated per local calendar day. Missing is never zero.
     factors=collections.defaultdict(dict);outcomes=collections.defaultdict(dict)
     meals=collections.defaultdict(set);water=collections.Counter();dates=set()
@@ -94,6 +94,7 @@ def discover(events,until,rank,meds=None):
     tags=collections.Counter(t for s in meals.values() for t in s)
     for t,n in tags.most_common(40):
         if n>=3:factors['Упоминание «'+t+'», % дней с едой']={d:100*int(t in s) for d,s in meals.items()}
+    if visual is not None:outcomes=visual
     tests=0;found=[]
     for name,obs in outcomes.items():
         positives=sorted(d for d,x in obs.items() if x)
