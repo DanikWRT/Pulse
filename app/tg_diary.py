@@ -10,7 +10,7 @@ import diary_questions as questions
 import treatment as t
 
 wake=threading.Event()
-import observations
+import observations,tg_history
 
 HELP=('/watch — мои наблюдения и команды для записи.\nОтправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
       'К альбому до 10 фото пришлите следом голосовое или текст. /album — разобрать без пояснения. Пример: «Выпил 250 мл воды». '
@@ -94,6 +94,7 @@ def prepare(bot,cfg,c,msg):
     try:return interpret(bot,cfg,c,msg,stage,previous)
     except t.Invalid:raise
     except Exception as err:
+        tg_history.note(error=stage[0]+' · '+type(err).__name__)
         print('Telegram diary:',stage[0],type(err).__name__,flush=True)
         return dict(reply='Не удалось '+stage[0]+'. Ничего не записано. /retry — повторить в течение 15 минут. /cancel — отменить.',
                     pending=dict(retry=msg,context=previous,buttons=['/retry','/cancel']))
@@ -119,7 +120,9 @@ def interpret(bot,cfg,c,msg,stage,previous):
         t.require(msg['voice'].get('duration',0)<=180,'Запишите голосовое до 3 минут.')
         audio=fetch(bot,cfg,msg['voice'])
         stage[0]='распознать голосовое сообщение'
+        tg_history.note(audio=audio)
         text=decode_voice(audio)
+        tg_history.note(transcript=text[:8000])
     if text.lower().strip(' .!') in ('отмена','отменить'):return dict(reply='Отменено.',clear=True)
     watch=previous.get('watch')
     instruction=observations.voice(c,text,previous,journal.zone(cfg.get('zone','UTC')),msg['date'])
@@ -135,6 +138,8 @@ def interpret(bot,cfg,c,msg,stage,previous):
         t.require(len(text)<=4000,'Слишком длинная запись.')
         stage[0]='разделить сообщение на события в Qwen'
         plan=tg_split.split(text)
+    if previous:tg_history.note(continuation=True)
+    if plan:tg_history.note(intent=plan.get('intent'))
     if not photo and (not watch or command=='/ask') and (plan.get('intent')=='question' or questions.is_question(text,bool(previous))):
         if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
         try:
@@ -169,6 +174,7 @@ def interpret(bot,cfg,c,msg,stage,previous):
     stage[0]='разобрать запись с помощью Qwen'
     split=tg_split.separate(c,data,tz,plan)
     if split and split.get('reply'):return split
+    if split:tg_history.note(medicine=data['text'][:600],at=data['now'],zone=data['zone'])
     prepared=finish(bot,cfg,c,msg,stage,data,tz,text,watch)
     if split and split.get('side'):
         prepared['side']=split['side']
@@ -335,43 +341,62 @@ def process(bot,cfg):
     with closing(members.database(cfg)) as c:
         row=c.execute('select mid,payload,answer,source from tg_inbox where session=? and done=0 order by mid limit 1',(session,)).fetchone()
         if not row:return False
-        mid,payload,reply,source=row
-        if reply is None:
-            try:prepared=prepare(bot,cfg,c,json.loads(payload))
-            except t.Invalid as err:prepared=dict(reply=str(err))
-            except Exception:prepared=dict(reply='Не удалось разобрать сообщение. Ничего не записано. Попробуйте ещё раз.')
-            with bot.lock:
-                if not members.active(bot.load(),cfg):return False
-                try:
-                    with c:
-                        c.execute('begin immediate')
-                        save(c,session,mid,prepared)
-                except t.Invalid as err:
-                    with c:save(c,session,mid,dict(reply=str(err),clear=True))
-                except Exception:
-                    with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
-                reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
-                if source or 'watchOp' in prepared:bot.changed(cfg)
-        if reply=='':
-            with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
-            return True
-        extra={}
-        if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
-        if reply:
-            with c:tg_doses.setup(c)
-            offered=c.execute('select body from tg_choices where session=? and mid=?',(session,mid)).fetchone()
-            if offered:extra=dict(reply_markup=tg_doses.markup(json.loads(offered[0])))
-            pending=c.execute('select body from tg_question where session=? and expires>?',(session,time.time())).fetchone()
-            if pending and not offered and not source:
-                buttons=json.loads(pending[0]).get('buttons',[])
-                if buttons:
-                    extra=dict(reply_markup=dict(keyboard=[[dict(text=x) for x in buttons[i:i+3]] for i in range(0,len(buttons),3)],
-                                                resize_keyboard=True,one_time_keyboard=True))
-        if not members.active(bot.load(),cfg):return False
-        bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=reply,
-                 reply_parameters=dict(message_id=mid,allow_sending_without_reply=True),**extra)
+        with tg_history.capture(cfg,row[0],row[1]):
+            return process_row(bot,cfg,c,row)
+
+def process_row(bot,cfg,c,row):
+    session=cfg['session']
+    mid,payload,reply,source=row
+    if reply is None:
+        try:prepared=prepare(bot,cfg,c,json.loads(payload))
+        except t.Invalid as err:prepared=dict(reply=str(err))
+        except Exception as exc:
+            tg_history.note(error='Разбор · '+type(exc).__name__)
+            prepared=dict(reply='Не удалось разобрать сообщение. Ничего не записано. Попробуйте ещё раз.')
+        result=prepared.get('result',{})
+        status=('Выбор приёма' if prepared.get('offer') else 'Ожидается ответ' if prepared.get('pending')
+                else 'Приём' if result.get('dose') else 'События' if result.get('events')
+                else 'Наблюдение' if prepared.get('watchOp') else 'Ответ без записи')
+        tg_history.note(decision=status)
+        with bot.lock:
+            if not members.active(bot.load(),cfg):return False
+            try:
+                with c:
+                    c.execute('begin immediate')
+                    save(c,session,mid,prepared)
+            except t.Invalid as err:
+                tg_history.note(error='Сохранение · '+str(err))
+                with c:save(c,session,mid,dict(reply=str(err),clear=True))
+            except Exception as exc:
+                tg_history.note(error='Сохранение · '+type(exc).__name__)
+                with c:save(c,session,mid,dict(reply='Не удалось сохранить. Проверьте ленту и план лечения.'))
+            reply,source=c.execute('select answer,source from tg_inbox where session=? and mid=?',(session,mid)).fetchone()
+            if source or 'watchOp' in prepared:bot.changed(cfg)
+    saved=[json.loads(b)['kind'] for b, in c.execute('select body from events where source=?',(source,))] if source else []
+    tg_history.note(reply=reply,saved=saved,source=source)
+    if reply=='':
         with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
         return True
+    extra={}
+    if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
+    if reply:
+        with c:tg_doses.setup(c)
+        offered=c.execute('select body from tg_choices where session=? and mid=?',(session,mid)).fetchone()
+        if offered:extra=dict(reply_markup=tg_doses.markup(json.loads(offered[0])))
+        pending=c.execute('select body from tg_question where session=? and expires>?',(session,time.time())).fetchone()
+        if pending and not offered and not source:
+            buttons=json.loads(pending[0]).get('buttons',[])
+            if buttons:
+                extra=dict(reply_markup=dict(keyboard=[[dict(text=x) for x in buttons[i:i+3]] for i in range(0,len(buttons),3)],
+                                            resize_keyboard=True,one_time_keyboard=True))
+    if not members.active(bot.load(),cfg):return False
+    markup=extra.get('reply_markup',{})
+    tg_history.note(buttons=[b['text'] for row in markup.get('inline_keyboard',markup.get('keyboard',[])) for b in row],delivered=False)
+    bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=reply,
+             reply_parameters=dict(message_id=mid,allow_sending_without_reply=True),**extra)
+    tg_history.note(delivered=True)
+    with c:c.execute('update tg_inbox set done=1,answer=null where session=? and mid=?',(session,mid))
+    return True
 
 def worker():
     import telegram_bot as bot
@@ -379,6 +404,8 @@ def worker():
         work=False
         try:
             wake.clear()
+            try:tg_history.cleanup()
+            except Exception:pass
             for cfg in members.profiles(bot.load()):
                 try:
                     if process(bot,cfg):work=True

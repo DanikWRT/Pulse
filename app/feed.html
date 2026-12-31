@@ -96,6 +96,11 @@ aside{top:80px}main,aside{min-width:0}#remind{margin:0 0 6px;background:#ffecd5;
 #wReview summary{cursor:pointer;font-weight:600;line-height:1.55;color:#125948}
 #wReview .wCard{background:white}
 #wReview .wGrid img{height:auto;aspect-ratio:1;object-fit:contain}
+#chatRecords summary{cursor:pointer;overflow-wrap:anywhere}
+#chatRecords small{display:block;margin:6px 0}
+#chatRecords pre,#chatRecords p{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:14px}
+#chatRecords audio{max-width:100%}
+#chatRecords details.wCard{display:block}
 </style>
 <header><b><svg width="35" height="24" viewBox="0 0 36 26"><path d="M2 14H9L14 3L21 23L26 10L29 14H34" stroke="#199376" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg> Ритм</b><div class="row"><button id="prefs" onclick="accountOpen()"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Аккаунт</button><button onclick="menuOpen()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>Меню</button></div></header>
 <nav class="dock" aria-label="Дневник">
@@ -1055,6 +1060,45 @@ async function watchSave(form){
 }
 
 
+async function chatHistory(before,clear=false){
+ if(clear&&!confirm('Удалить историю бота и аудио с сервера? Записи дневника сохранятся.'))return
+ try{
+  const {items}=await api('telegram',{op:'history',before,clear})
+  const cards=items.map(x=>{
+   const when=new Date((x.sent||x.created)*1000).toLocaleString('ru',{timeZone:tz(),day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
+   const status=x.error||x.modelError?'Ошибка':x.saved?.length?'Записано · '+x.saved.length:x.decision||x.kind
+   return `<details class="wCard"><summary><small>${esc(when)} · ${esc(x.kind)} · №${x.mid}</small>
+   <b>${esc((x.transcript||x.text||x.reply||'Без текста').slice(0,100))}</b><small>${esc(status)}</small></summary>
+   ${x.audio?`<button onclick="chatAudio(this,${x.id})">▶ Слушать голосовое</button>`:''}
+   ${x.text?`<p>${esc(x.text)}</p>`:''}${x.transcript?`<b>Распознано</b><p>${esc(x.transcript)}</p>`:''}
+   ${x.continuation?'<small>Продолжение предыдущего диалога</small>':''}
+   ${x.calls.map(y=>`<details><summary>Qwen · ${esc(y.stage)}</summary><pre>${esc(y.content)}${y.truncated?'…':''}</pre></details>`).join('')||'<small>Нет сохранённого ответа Qwen</small>'}
+   ${x.medicine?`<p>Для сверки с планом · ${esc(x.medicine)}<br>${esc(x.at)} · ${esc(x.zone)}</p>`:''}
+   ${x.decision?`<p>${esc(x.decision)}</p>`:''}
+   ${[x.error,x.modelError,x.delivered===false?'Отправка ответа не подтверждена':''].filter(Boolean).map(s=>`<p style="color:#a53621">${esc(s)}</p>`).join('')}
+   <b>Бот</b><p>${esc(x.reply||'Без ответа')}</p><small>${esc(x.buttons?.join(' · '))}</small>
+   ${x.saved?.length?`<b>Записано в момент ответа</b><p>${esc(x.saved.join(' · '))}</p>`:''}</details>`
+  }).join('')
+  panel('История бота',`<small>Последние 7 суток · ${esc(tz())}. Только ваш диалог. История удаляется автоматически.</small>
+  <div id="chatRecords">${cards||'<p>Сообщений пока нет.</p>'}</div>
+  ${items.length===25?`<button class="wide" onclick="chatHistory(${items.at(-1).id})">Раньше</button>`:''}
+  <div class="row"><button onclick="chatHistory()">Обновить</button><button onclick="chatHistory(null,true)">Очистить историю</button></div>`)
+  $('modal').scrollTop=0
+ }catch(err){watchFail(err)}
+}
+async function chatAudio(button,id){
+ button.disabled=true
+ try{
+  const {audio}=await api('telegram',{op:'history',audio:id})
+  if(!audio)throw Error('Аудио уже недоступно')
+  const player=document.createElement('audio')
+  player.controls=true;player.src='data:audio/ogg;base64,'+audio
+  button.replaceWith(player)
+  player.play().catch(()=>{})
+ }catch(err){button.disabled=false;watchFail(err)}
+}
+
+
 function menuOpen(){
  panel('Меню',`<div class="menus"><button onclick="openWatch()">Мои наблюдения</button>
  <button onclick="accountOpen()">Вход в аккаунт</button>
@@ -1063,6 +1107,7 @@ function menuOpen(){
  <button onclick="dailyOpen()">Питание за день</button>
  <button onclick="homeTab('stats')">Динамика и закономерности</button>
  <button onclick="telegram()">Telegram и уведомления</button>
+ ${guestDiary||location.hostname.endsWith('.trycloudflare.com')?'':'<button onclick="chatHistory()">История бота · 7 дней</button>'}
  <button onclick="settings()">Настройки · ${esc(tz())}</button>
  <button onclick="csvForm()">Импорт дневника из CSV</button></div>
  <small>Текст, фото для разбора и голос обрабатывают настроенные на сервере сервисы.</small>`)

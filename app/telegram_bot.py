@@ -85,6 +85,9 @@ def settings(a):
     global health
     op=a['op']
     if op=='revision':return dict(revision=revision)
+    if op=='history':
+        import tg_history
+        return tg_history.read(load(),a)
     if op=='setup':
         token=a['token'].strip()
         t.require(re.fullmatch(r'[0-9]{5,16}:[a-zA-Z0-9_-]{25,100}',token),'Проверьте токен BotFather.')
@@ -245,6 +248,9 @@ def handle(cfg,update):
             else:answer='Нет доступа'
         except t.Invalid as ex:answer=str(ex)
         except Exception:answer='Проверьте состояние в Pulse.'
+        if profile and not q.get('data','').startswith('join:'):
+            import tg_history
+            tg_history.button(profile,q,answer)
         call(cfg,'answerCallbackQuery',callback_query_id=q['id'],text=answer)
         return
     text=msg.get('text','').strip()

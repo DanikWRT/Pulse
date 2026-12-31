@@ -16,7 +16,7 @@ other всё остальное, включая жидкость, которой
 def split(text):
     payload=dict(model=r.model,temperature=0,reasoning_effort='none',max_tokens=2600,
         messages=[dict(role='system',content=PROMPT),dict(role='user',content=text)])
-    raw=json.loads(r.call(r.base+'/chat/completions',payload,timeout=45))['choices'][0]['message']['content']
+    raw=json.loads(r.chat('Разделение фразы',payload,timeout=45))['choices'][0]['message']['content']
     obj=json.loads(raw[raw.index('{'):raw.rindex('}')+1])
     if obj['intent'] in ('question','unclear'):return dict(intent=obj['intent'])
     if obj['intent']!='log':raise ValueError()

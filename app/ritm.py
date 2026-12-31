@@ -48,6 +48,15 @@ def call(endpoint,payload=None,timeout=90):
         payload=json.dumps(payload,ensure_ascii=False).encode()
     if endpoint.startswith(base+'/') and os.getenv('RITM_KEY'):headers['Authorization']='Bearer '+os.environ['RITM_KEY']
     with url.build_opener(url.ProxyHandler({})).open(url.Request(endpoint,payload,headers),timeout=timeout) as r:return r.read()
+def chat(stage,payload,timeout=90):
+    import tg_history
+    try:raw=call(base+'/chat/completions',payload,timeout=timeout)
+    except Exception as exc:
+        tg_history.note(modelError=stage+' · '+type(exc).__name__)
+        raise
+    tg_history.model(stage,raw)
+    return raw
+
 def transcribe(payload):
     if 'RITM_STT_CA' not in os.environ:return call(speech,payload)
     import ssl
@@ -85,7 +94,7 @@ def parse(text,pic,now,prefs,interactive=False):
         return parse_response(p,text,pic,now,prefs,interactive)
 
 def parse_response(p,text,pic,now,prefs,interactive):
-    result=json.loads(call(base+'/chat/completions',p))['choices'][0]['message']['content']
+    result=json.loads(chat('События и фото',p))['choices'][0]['message']['content']
     obj=json.loads(result[result.index('{'):result.rindex('}')+1])
     if interactive and isinstance(obj.get('question'),str) and obj['question'].strip():return dict(question=obj['question'][:250])
     raw=obj['events']
@@ -152,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type',('text/html' if html else 'application/json')+'; charset=utf-8')
         self.send_header("Referrer-Policy","no-referrer");self.send_header('Cache-Control','no-store')
-        self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; media-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
         self.send_header('Content-Length',str(len(out)));self.end_headers();self.wfile.write(out)
     def do_GET(self):self.run(False)
     def do_POST(self):self.run(True)

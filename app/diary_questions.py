@@ -95,7 +95,7 @@ def history(events,text,now,tz):
         'Не обещай действий. Объём воды указан в мл. До 1800 символов. '+window)
     payload=dict(model=r.model,temperature=0,reasoning_effort='none',stream=False,max_tokens=900,
         messages=[dict(role='system',content=prompt),dict(role='user',content='Вопрос: '+text[:1500]+'\nЗаписи:\n'+'\n'.join(reversed(records)))])
-    answer=json.loads(r.call(r.base+'/chat/completions',payload))['choices'][0]['message']['content'].strip()
+    answer=json.loads(r.chat('Ответ по дневнику',payload))['choices'][0]['message']['content'].strip()
     r.check(answer)
     return 'По дневнику · '+window+'\n'+answer
 

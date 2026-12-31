@@ -105,6 +105,19 @@ def check(temp,guest_browser):
                 assert c.execute("select length(photo) from sources where text='Завтрак'").fetchone()[0]>0
                 assert not c.execute('select 1 from tg_inbox where done=0').fetchone()
         assert send(107,text='/help') and '/cancel' in log[-1][1]['text']
+        import tg_history
+        history=bot.settings(dict(op='history'))['items']
+        audio_entry=next(item for item in history if item['mid']==103)
+        assert audio_entry['transcript']=='Спина' and audio_entry['saved']==['Симптом']
+        assert audio_entry['audio'] and audio_entry['delivered']
+        assert tg_history.read(cfg,dict(audio=audio_entry['id']))['audio']
+        assert not tg_history.read(dict(cfg,session='different'),dict(audio=audio_entry['id']))['audio']
+        assert not tg_history.read(dict(cfg,member='guest'),{})['items']
+        assert not any('file_id' in str(item) or cfg['token'] in str(item) for item in history)
+        import time as clock
+        with patch.object(clock,'time',return_value=clock.time()+tg_history.WEEK+1):
+            tg_history.cleanup()
+            assert not tg_history.read(cfg,{})['items']
         print('Telegram diary OK')
 
         import json
@@ -128,6 +141,10 @@ def check(temp,guest_browser):
             with patch.object(r,'call',side_effect=TimeoutError()):
                 assert send(112,text='/ask Как менялся сон?')
                 assert 'Записи не менялись' in log[-1][1]['text']
+            trace=tg_history.read(cfg,{})['items']
+            assert trace[0]['modelError'].endswith('TimeoutError')
+            assert trace[1]['calls'][0]['content']=='Ответ по дневнику'
+            assert not tg_history.read(cfg,dict(clear=True))['items']
             assert send(113,text='/today')
             assert 'Еда' in log[-1][1]['text'] and 'Вода' in log[-1][1]['text']
             assert snapshot()==baseline
