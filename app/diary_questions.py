@@ -7,6 +7,15 @@ import ritm as r
 
 COMMANDS={'/drinks':'drinks','/water':'water','/food':'food','/meds':'meds','/today':'all'}
 
+def route_question(text,intent=None,pending=False):
+    # A relative clause inside a reported event is not a request for history.
+    if intent=='question':return True
+    if intent=='log':
+        cmd=text.strip().lower().partition(' ')[0].split('@')[0]
+        if cmd in COMMANDS or cmd=='/ask' or '?' in text:return True
+        return is_question(text,True) and not re.match(r'^\s*(?:когда|как)\b.+,',text,re.I)
+    return is_question(text,pending)
+
 def is_question(text,pending=False):
     s=text.casefold().replace('ё','е').strip()
     cmd=s.partition(' ')[0].split('@')[0]

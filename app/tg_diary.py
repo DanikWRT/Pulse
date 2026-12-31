@@ -140,7 +140,7 @@ def interpret(bot,cfg,c,msg,stage,previous):
         plan=tg_split.split(text)
     if previous:tg_history.note(continuation=True)
     if plan:tg_history.note(intent=plan.get('intent'))
-    if not photo and (not watch or command=='/ask') and (plan.get('intent')=='question' or questions.is_question(text,bool(previous))):
+    if not photo and (not watch or command=='/ask') and questions.route_question(text,plan.get('intent'),bool(previous)):
         if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
         try:
             answer=questions.answer(c,text,msg['date'],journal.zone(cfg.get('zone','UTC')))

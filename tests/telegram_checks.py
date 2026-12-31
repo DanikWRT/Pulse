@@ -151,6 +151,16 @@ def check(temp,guest_browser):
             assert send(114,text='Выпил стакан воды')
             assert send(115,text='/water')
             assert '320 мл' in log[-1][1]['text'],log[-1][1]['text']
+        example='После тренировки ноет плечо, там где обычно тянет когда поднимаю руку.'
+        with patch.object(tg_split,'split',return_value=dict(intent='log')),patch.object(r,'parse',return_value=[
+                dict(kind='Симптом',title='Тянет плечо',at='2026-01-01T15:00',end='',precision='точно',value=None,zone='Плечо')]),patch.object(diary.questions,'answer') as answer:
+            with closing(r.db()) as sample:prepared=diary.interpret(bot,cfg,sample,dict(text=example,date=int(now.timestamp())),[''],{})
+            assert prepared['result']['events'][0]['kind']=='Симптом'
+            answer.assert_not_called()
+        assert diary.questions.route_question('Когда я ел?', 'log')
+        assert diary.questions.route_question('Сколько воды сегодня выпил', 'log')
+        assert diary.questions.route_question('Прошлый месяц', 'question')
+        assert not diary.questions.route_question('Когда встал, всё прошло', 'log')
         print('Read-only diary questions OK')
         assert not diary.questions.is_question('В 8:00 это было, прошло когда встал',True)
         assert not diary.questions.is_question('Запиши, когда я встал, болела голова')
