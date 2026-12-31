@@ -5,7 +5,7 @@ from datetime import datetime
 import journal
 import members
 import ritm as r
-import speech,tg_doses
+import speech,tg_doses,tg_split
 import diary_questions as questions
 import treatment as t
 
@@ -130,7 +130,12 @@ def interpret(bot,cfg,c,msg,stage,previous):
     if instruction:
         watch,text=instruction
         if not previous.get('album'):previous={}
-    if not photo and (not watch or command=='/ask') and questions.is_question(text,bool(previous)):
+    plan={}
+    if not photo and not command.startswith('/') and (not previous or previous.get('awaitEntry')) and not previous.get('album'):
+        t.require(len(text)<=4000,'Слишком длинная запись.')
+        stage[0]='разделить сообщение на события в Qwen'
+        plan=tg_split.split(text)
+    if not photo and (not watch or command=='/ask') and (plan.get('intent')=='question' or questions.is_question(text,bool(previous))):
         if command=='/ask' and not text.partition(' ')[2].strip():return dict(reply=HELP)
         try:
             answer=questions.answer(c,text,msg['date'],journal.zone(cfg.get('zone','UTC')))
@@ -138,6 +143,8 @@ def interpret(bot,cfg,c,msg,stage,previous):
             return dict(reply=answer)
         except Exception:
             return dict(reply='Не удалось получить ответ. Записи не менялись. Попробуйте /today или уточните вопрос.')
+    if plan.get('intent')=='unclear':
+        return dict(reply='Уточните, что уже произошло. Ничего не записано.')
     if previous.get('album') and not photo:
         files=previous['files']
         z=cfg.get('zone','UTC')
@@ -160,6 +167,16 @@ def interpret(bot,cfg,c,msg,stage,previous):
     t.require(len(data['text'])<=4000,'Слишком длинная запись. Разделите её на части.')
     tz=journal.zone(data['zone'])
     stage[0]='разобрать запись с помощью Qwen'
+    split=tg_split.separate(c,data,tz,plan)
+    if split and split.get('reply'):return split
+    prepared=finish(bot,cfg,c,msg,stage,data,tz,text,watch)
+    if split and split.get('side'):
+        prepared['side']=split['side']
+        if prepared.get('reply'):
+            prepared['reply']='По препаратам · '+prepared['reply']
+    return prepared
+
+def finish(bot,cfg,c,msg,stage,data,tz,text,watch):
     if watch and not data.get('albumFiles') and not data['pic'] and observations.norm(data['text']).strip(' .!') in ('есть','нет'):
         name=observations.name_of(c,watch)
         state=observations.norm(data['text']).strip(' .!')
@@ -250,9 +267,22 @@ def save(c,session,mid,prepared):
     if prepared.get('clear'):c.execute('delete from tg_question where session=?',(session,))
     if 'pending' in prepared:
         c.execute('insert or replace into tg_question values(?,?,?)',(session,time.time()+900,json.dumps(prepared['pending'],ensure_ascii=False)))
+    receipt=''
+    extraSource=None
+    if prepared.get('side'):
+        side=prepared['side']
+        if 'data' in side:
+            extra=side['data']
+            extra.update(mode='голос + LLM' if extra.get('voice') else 'LLM',events=side['result']['events'])
+            r.save_events(c,extra,journal.zone(extra['zone']))
+            extraSource=extra['source']
+            receipt='✅ '+' · '.join(e['title']+(' · '+str(e['value'])+' мл' if e['kind'] in ('Вода','Напиток','Алкоголь') and e['value'] else '') for e in extra['events'])[:600]
+            if side['result'].get('notice'):receipt+='\n'+side['result']['notice'][:250]
+        else:receipt=side['warning']
     if 'offer' in prepared:
         tg_doses.setup(c)
         o=prepared['offer']
+        if receipt:o.update(receipt=receipt,extraSource=extraSource)
         c.execute('insert into tg_choices values(?,?,?,?,?)',(o['code'],session,mid,time.time()+900,json.dumps(o)))
     source=None
     answer=prepared.get('reply')
@@ -281,6 +311,12 @@ def save(c,session,mid,prepared):
             name=observations.attach_source(c,data['watch'],source) if 'dose' in result else observations.name_of(c,data['watch'])
             answer='Наблюдение «'+name+'»\n'+answer
         if result.get('notice'):answer+='\n'+result['notice']
+    if receipt:answer=receipt+'\n'+answer
+    if extraSource:
+        if source:
+            c.execute('update events set source=? where source=?',(source,extraSource))
+            c.execute('delete from sources where id=?',(extraSource,))
+        else:source=extraSource
     c.execute('update tg_inbox set source=?,answer=?,payload=null where session=? and mid=?',(source,answer[:3500],session,mid))
 
 def undo(c,session,source):
@@ -321,12 +357,12 @@ def process(bot,cfg):
             return True
         extra={}
         if source:extra=dict(reply_markup=dict(inline_keyboard=[[dict(text='Отменить запись',callback_data='undo:'+source)]]))
-        elif reply and not source:
+        if reply:
             with c:tg_doses.setup(c)
             offered=c.execute('select body from tg_choices where session=? and mid=?',(session,mid)).fetchone()
             if offered:extra=dict(reply_markup=tg_doses.markup(json.loads(offered[0])))
             pending=c.execute('select body from tg_question where session=? and expires>?',(session,time.time())).fetchone()
-            if pending and not offered:
+            if pending and not offered and not source:
                 buttons=json.loads(pending[0]).get('buttons',[])
                 if buttons:
                     extra=dict(reply_markup=dict(keyboard=[[dict(text=x) for x in buttons[i:i+3]] for i in range(0,len(buttons),3)],

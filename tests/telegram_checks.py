@@ -17,7 +17,9 @@ def check(temp,guest_browser):
         if method=='getWebhookInfo':return dict(url='')
         return dict(message_id=len(log))
     now=datetime(2026,1,1,12,tzinfo=timezone.utc)
-    with patch.object(trial,'file',Path(temp)/'trial.url'),patch.object(r,'call',side_effect=AssertionError("unexpected network")),patch.object(bot,'path',Path(temp)/'test-bot.json'),patch.object(bot,'call',api),patch.object(bot.time,'time',side_effect=lambda:now.timestamp()),patch.object(t,'now',lambda z:now.astimezone(z).strftime('%Y-%m-%dT%H:%M')):
+    import tg_split
+    real_split=tg_split.split
+    with patch.object(tg_split,'split',return_value={}),patch.object(trial,'file',Path(temp)/'trial.url'),patch.object(r,'call',side_effect=AssertionError("unexpected network")),patch.object(bot,'path',Path(temp)/'test-bot.json'),patch.object(bot,'call',api),patch.object(bot.time,'time',side_effect=lambda:now.timestamp()),patch.object(t,'now',lambda z:now.astimezone(z).strftime('%Y-%m-%dT%H:%M')):
         bot.init()
         info=bot.settings(dict(op='setup',token='123456:'+'x'*35))
         assert not info['connected'] and 'token' not in info
@@ -418,6 +420,26 @@ def check(temp,guest_browser):
                 t.course(c,dict(med=ident,start='2026-01-01',finish='2026-01-01',important=False,
                                 times=[dict(time='16:00',qty='1')]),journal.zone('Europe/Moscow'))
         phrase='Принял проба один и проба два'
+        with closing(members.database(bob)) as c:
+            import tg_doses
+            late=tg_doses.propose(c,dict(text=phrase,now='2026-01-01T21:05'),journal.zone('Europe/Moscow'))
+            assert tg_doses.can_take_all(late['offer'])
+            mismatch=tg_doses.propose(c,dict(text=phrase,now='2026-01-01T21:05',units={'проба один':'2 таблетки'}),journal.zone('Europe/Moscow'))
+            assert len(mismatch['offer']['options'])==1 and not tg_doses.can_take_all(mismatch['offer'])
+        def split_reply(endpoint,payload,timeout):
+            parts=[dict(kind='med',name=n,text='Принял '+n) for n in ['проба один','проба два']]
+            parts.append(dict(kind='other',text='запил половиной стакана воды'))
+            return json.dumps(dict(choices=[dict(message=dict(content=json.dumps(dict(intent='log',parts=parts))))]))
+        with patch.object(diary.tg_split,'split',real_split),patch.object(r,'call',side_effect=split_reply):
+            mixed=guest(bob,phrase+', запил половиной стакана воды',670)
+            assert '125 мл' in mixed['text'] and 'Принял всё' in str(mixed),mixed
+            undo_mid(670)
+        with closing(members.database(bob)) as c:
+            data=dict(now='2026-01-02T10:00',text='Вчера в 19:45 принял проба один и проба два')
+            plan=tg_split.spans(data['text'],[dict(kind='other',text='Вчера в 19:45 принял'),
+                dict(kind='med',text='проба один',name='проба один'),dict(kind='med',text='проба два',name='проба два')])
+            tg_split.separate(c,data,journal.zone('Europe/Moscow'),plan)
+            assert data['now']=='2026-01-01T19:45',data
         group_buttons=guest(bob,phrase,67)['reply_markup']['inline_keyboard']
         q['data']=next(row[0]['callback_data'] for row in group_buttons if 'Принял всё' in row[0]['text'])
         def refused():

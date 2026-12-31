@@ -38,7 +38,16 @@ def match_name(m,original):
         if match:return match
     return None
 
-def sound_match(m,line):
+def near_name(a,b):
+    if min(len(a),len(b))<8 or abs(len(a)-len(b))>2:return False
+    row=list(range(len(b)+1))
+    for i,x in enumerate(a,1):
+        prev=row;row=[i]
+        for j,y in enumerate(b,1):
+            row.append(min(row[-1]+1,prev[j]+1,prev[j-1]+int(x!=y)))
+    return row[-1]<=2
+
+def sound_match(m,line,heard=None):
     # ASR variants can only trigger a question.
     for phrase in (m['name'],m.get('alias')):
         if not phrase:continue
@@ -47,7 +56,7 @@ def sound_match(m,line):
         for word in re.finditer(r'\b[а-я]+\b',line):
             token=word[0]
             if token.endswith(('а','у','е')) and len(token)==len(stem)+1:token=token[:-1]
-            if stem=='необутин' and token=='необудит':return word
+            if (heard==word[0] or re.search(r'\b(?:таблет|капсул)\w*',line)) and near_name(token,stem):return word
             if len(token)!=len(stem):continue
             diffs=[{a,b} for a,b in zip(token,stem) if a!=b]
             if diffs==[{'а','о'}]:return word
@@ -218,14 +227,14 @@ def selected(c,a,tz):
     suffix=a.get('explicitUnit','')
     return fresh(c,a,tz,medicine(c,a,tz,m,re.match(re.escape(original),original),False,original+suffix,answers))
 
-def fresh(c,a,tz,result):
+def fresh(c,a,tz,result,*,mixed=False):
     """Match each old event at most once. Keep independent single drinks repeatable."""
     events=result.get('events',[])
     dose=result.get('dose')
     skipped=result.get('skipped',[])
     if dose and dose.get('waterMl'):
         events=[dict(kind='Вода',value=dose['waterMl'],at=dose['at'])]
-    elif len(events)<2 and not skipped:return result
+    elif len(events)<2 and not skipped and not mixed:return result
     used=set()
     keep=[]
     for event in events:
@@ -294,7 +303,7 @@ def parse_input(c,a,tz):
     uncertain=False
     if not matches:
         for m in meds(c):
-            match=sound_match(m,original)
+            match=sound_match(m,original,a.get('heardName'))
             if match:matches.append((m,match))
         uncertain=bool(matches)
     if len(matches)>1:return dict(manual='Распознано несколько препаратов. Отметьте каждый отдельно в плане.')

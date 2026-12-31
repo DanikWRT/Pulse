@@ -38,6 +38,11 @@ def propose(c,data,tz):
         if not m or m['form'] in t.SPECIAL:
             notices.append(name[:70]+' · уточните отдельно')
             continue
+        detail=data.get('units',{}).get(name)
+        quantity=speech.find_quantity(detail,m['form']) if detail else None
+        if detail and not quantity:
+            notices.append(m['name']+' · уточните количество или форму')
+            continue
         if c.execute("""select 1 from doses d join events e on d.event=e.id where d.med=?
             and abs(unixepoch(json_extract(e.body,'$.at'))-unixepoch(?))<900""",(m['id'],utc)).fetchone():
             notices.append(m['name']+' · уже есть отметка рядом с этим временем')
@@ -50,17 +55,18 @@ def propose(c,data,tz):
             if s['day']!=journal.convert(stamp,tz,z)[:10]:continue
             local=journal.convert(s['day']+'T'+s['at'],z,tz)
             diff=(datetime.fromisoformat(local)-datetime.fromisoformat(stamp)).total_seconds()/60
-            if abs(diff)>120 or unit and t.num(s['qty'])!=1:continue
+            if quantity and t.num(s['qty'])!=t.num(quantity):continue
+            if diff>120 or unit and t.num(s['qty'])!=1:continue
             if unit and 'таблетке' in unit[0] and m['form']!='таблетка':continue
             if unit and 'капсуле' in unit[0] and m['form']!='капсула':continue
             slots.append((abs(diff),dict(slot=s['id'],med=m['id'],day=s['day'],tz=s['tz'],at=s['at'],qty=s['qty'],
                 name=m['name'],form=m['form'],mg=m['mg'],clock=local[-5:])))
-        if not slots:notices.append(m['name']+' · нет подходящего открытого приёма в пределах 2 ч')
-        options.extend(o for _,o in sorted(slots,key=lambda x:x[0])[:3])
+        if not slots:notices.append(m['name']+' · нет подходящего открытого приёма за этот день до указанного времени или в ближайшие 2 ч')
+        options.extend(o for _,o in sorted(slots,key=lambda x:x[0]))
     if not options:
         if len(names)>1:return dict(reply='\n'.join(notices)+'\nНичего не записано.',clear=True)
         return
-    offer=dict(request=data['text'],reference=data['now'],code=secrets.token_urlsafe(12),stamp=stamp,zone=tz.key,options=options,notices=notices,done={})
+    offer=dict(units=data.get('units',{}),request=data['text'],reference=data['now'],code=secrets.token_urlsafe(12),stamp=stamp,zone=tz.key,options=options,notices=notices,done={})
     return dict(reply=message(offer),offer=offer,clear=True)
 
 def message(o):
@@ -80,7 +86,8 @@ def markup(o):
         rows.append([dict(text=label,callback_data='dose:'+o['code']+':'+str(i))])
     if can_take_all(o):
         rows.append([dict(text='✅ Принял всё',callback_data='dose:'+o['code']+':all')])
-    if rows:rows.append([dict(text='Завершить выбор',callback_data='dose:'+o['code']+':end')])
+    if o.get('extraSource') and all(s['med'] in o['done'] for s in o['options']):rows.append([dict(text='Отменить другие записи',callback_data='undo:'+o['extraSource'])])
+    if any(s['med'] not in o['done'] for s in o['options']):rows.append([dict(text='Завершить выбор',callback_data='dose:'+o['code']+':end')])
     return dict(inline_keyboard=rows)
 
 def select(bot,cfg,c,op,msg):
@@ -93,7 +100,7 @@ def select(bot,cfg,c,op,msg):
     if idx=='all':
         stale='План или отметки изменились. Ничего не добавлено. Отправьте фразу заново.'
         t.require(can_take_all(o),stale)
-        fresh=propose(c,dict(text=o['request'],now=o['reference']),journal.zone(o['zone']))
+        fresh=propose(c,dict(text=o['request'],now=o['reference'],units=o.get('units',{})),journal.zone(o['zone']))
         latest=(fresh or {}).get('offer')
         t.require(latest and can_take_all(latest) and latest['stamp']==o['stamp']
                   and latest['options']==o['options'],stale)
@@ -114,12 +121,14 @@ def select(bot,cfg,c,op,msg):
         t.record(c,dict(med=s['med'],qty=s['qty'],slot=s['slot'],at=o['stamp'],source=t.uid(),text='Telegram · подтверждено по расписанию'),zone)
         o['done'][s['med']]='✓ '+s['name']+' · '+s['qty']+' × '+s['form']+' · план '+s['clock']
     keyboard=markup(o) if idx!='end' else dict(inline_keyboard=[])
-    if not keyboard['inline_keyboard']:
+    if idx=='end' or all(s['med'] in o['done'] for s in o['options']):
         c.execute('delete from tg_choices where code=?',(code,))
+        if o.get('extraSource'):keyboard=markup(dict(o,options=[]))
         body='\n'.join(['Выбор завершён · '+o['stamp'].replace('T',' ')]+o['notices']+list(o['done'].values()))
     else:
         body=message(o)
         c.execute('update tg_choices set body=? where code=?',(json.dumps(o),code))
+    if o.get('receipt'):body=o['receipt']+'\n'+body
     c.commit()
     bot.changed(cfg)
     try:bot.call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=body,reply_markup=keyboard)
