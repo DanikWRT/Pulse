@@ -1099,8 +1099,18 @@ async function chatAudio(button,id){
 }
 
 
+function askDiary(){
+ panel('Вопрос по дневнику','<form id="askDiaryForm"><textarea class="wide" required maxlength="1500" placeholder="Когда раньше я замечал похожие ощущения и что ел до этого?"></textarea><button class="main wide">Спросить Qwen</button><div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px" role="status"></div></form>')
+ $('askDiaryForm').onsubmit=async ev=>{
+  ev.preventDefault()
+  const form=ev.target,btn=form.querySelector('button'),out=form.querySelector('[role=status]')
+  btn.disabled=true;out.textContent='Ищу записи в дневнике…'
+  try{out.textContent=(await api('ask-history',{question:form.querySelector('textarea').value})).answer}
+  catch(err){out.textContent=err.message}finally{btn.disabled=false}
+ }
+}
 function menuOpen(){
- panel('Меню',`<div class="menus"><button onclick="openWatch()">Мои наблюдения</button>
+ panel('Меню',`<div class="menus"><button onclick="askDiary()">Вопрос по дневнику</button><button onclick="openWatch()">Мои наблюдения</button>
  <button onclick="accountOpen()">Вход в аккаунт</button>
  <button onclick="plan(entryTime().slice(0,10))">План лечения</button>
  <button onclick="wellOpen()">Самочувствие и карта тела</button>

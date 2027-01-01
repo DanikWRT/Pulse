@@ -161,6 +161,20 @@ def check(temp,guest_browser):
         assert diary.questions.route_question('Сколько воды сегодня выпил', 'log')
         assert diary.questions.route_question('Прошлый месяц', 'question')
         assert not diary.questions.route_question('Когда встал, всё прошло', 'log')
+        import diary_rag as rag
+        with closing(r.db()) as sample,patch.object(rag,'encode',side_effect=lambda xs:[rag.vector.pack(1,*([0]*383)) for x in xs]):
+            assert rag.sync(sample)>0 and rag.sync(sample)==0
+            k=sample.execute('select event from rag_vectors limit 1').fetchone()[0]
+            sample.execute('update events set body=body where id=?',(k,))
+            assert not sample.execute('select 1 from rag_vectors where event=?',(k,)).fetchone()
+            sample.rollback()
+            sample.execute('delete from events where id=?',(k,))
+            assert not sample.execute('select 1 from rag_vectors where event=?',(k,)).fetchone()
+            sample.rollback()
+            items=rag.entries(sample,journal.zone('UTC'))
+            with patch.object(r,'chat',return_value=json.dumps(dict(choices=[dict(message=dict(content='{"ids":[0,999999]}'))]))):
+                assert rag.retrieve(sample,items,'поиск')==([0],True)
+            assert 'rank' in rag.context(items,[0],limit=500)[0]
         print('Read-only diary questions OK')
         assert not diary.questions.is_question('В 8:00 это было, прошло когда встал',True)
         assert not diary.questions.is_question('Запиши, когда я встал, болела голова')
