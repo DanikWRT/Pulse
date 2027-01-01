@@ -52,7 +52,7 @@ def enrich(e,text,now,prefs,single):
     else:e.pop('foods',None)
     return e
 
-def discover(events,until,rank,meds=None,visual=None):
+def discover(events,until,rank,meds=None,visual=None,coverage=None):
     # All dated records, aggregated per local calendar day. Missing is never zero.
     factors=collections.defaultdict(dict);outcomes=collections.defaultdict(dict)
     meals=collections.defaultdict(set);water=collections.Counter();dates=set()
@@ -99,6 +99,7 @@ def discover(events,until,rank,meds=None,visual=None):
     for name,obs in outcomes.items():
         positives=sorted(d for d,x in obs.items() if x)
         controls=sorted(d for d,x in obs.items() if x==0)
+        if coverage is not None:coverage[name]=(len(positives),len(controls))
         if min(len(positives),len(controls))<3:continue
         for width,lag in [(3,0),(7,0),(7,7),(7,14),(14,0),(14,7)]:
             radius=width+lag

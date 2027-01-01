@@ -73,6 +73,27 @@ def check(temp,guest_browser):
             msg['from']=dict(id=user)
             bot.handle(cfg,dict(message=msg))
             return diary.process(bot,cfg)
+        import weekly
+        assert weekly.next_date(datetime(2026,1,5,8,59))=='2026-01-05'
+        assert weekly.next_date(datetime(2026,1,5,9))=='2026-01-12'
+        with patch.object(weekly,'next_date',return_value='2026-01-05'):
+            assert bot.settings(dict(op='weekly',enabled=True))['weekly']=='2026-01-05'
+        stamp=datetime(2026,1,5,9,tzinfo=journal.zone(bot.load()['zone'])).timestamp()
+        assert not weekly.due(dict(bot.load(),member='guest'),stamp)
+        n=len(log)
+        weekly.tick(bot,stamp-1)
+        assert len(log)==n
+        with patch.object(bot,'call',side_effect=bot.Failed('offline')):
+            try:weekly.tick(bot,stamp)
+            except bot.Failed:pass
+            else:raise AssertionError()
+        assert bot.load()['weekly']=='2026-01-05'
+        weekly.tick(bot,stamp+86400)
+        weekly.tick(bot,stamp+86410)
+        assert len(log)==n+1 and log[-1][1]['chat_id']==43 and log[-1][1]['protect_content']
+        assert 'мало данных' in log[-1][1]['text'] and bot.load()['weekly']=='2026-01-12'
+        assert not bot.settings(dict(op='weekly',enabled=False))['weekly']
+        print('Weekly owner report OK')
         assert not send(100,text='Выпил стакан воды',user=77)
         assert send(101,text='Выпил стакан воды')
         reply=log[-1][1]

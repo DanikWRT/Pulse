@@ -85,6 +85,13 @@ def settings(a):
     global health
     op=a['op']
     if op=='revision':return dict(revision=revision)
+    if op=='weekly-preview':
+        import weekly
+        cfg=load()
+        t.require(cfg.get('chat'),'Сначала подключите Telegram.')
+        tz=journal.zone(cfg['zone'])
+        with closing(r.db()) as c:
+            return dict(report=weekly.build(c,tz,datetime.now(tz).date()-timedelta(days=1)))
     if op=='history':
         import tg_history
         return tg_history.read(load(),a)
@@ -134,11 +141,18 @@ def settings(a):
             current.update(chat=pending['id'],since=time.time(),pending=None,link='')
             store(current)
             wake.set()
+        if op=='weekly':
+            import weekly
+            t.require(current.get('chat') and type(a.get('enabled')) is bool)
+            if a['enabled']:
+                current['weekly']=current.get('weekly') or weekly.next_date(datetime.now(journal.zone(current['zone'])))
+            else:current.pop('weekly',None)
+            store(current)
         if op=='test':
             t.require(current.get('chat'))
             call(current,'sendMessage',chat_id=current['chat'],text='Pulse · проверка связи. Уведомления подключены.')
         active=current.get('expires',0)>time.time()
-        return dict(invitation=invitation,members=members.count(current),zone=current.get("zone","UTC"),bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
+        return dict(weekly=current.get('weekly'),invitation=invitation,members=members.count(current),zone=current.get("zone","UTC"),bot=current.get('bot'),connected=bool(current.get('chat')),error=health,
                     pending=current.get('pending') if active else None,
                     link=current.get('link') if active else None)
 
@@ -346,3 +360,5 @@ def start():
     init()
     threading.Thread(target=tg_diary.worker,daemon=True,name='pulse-inbox').start()
     threading.Thread(target=worker,daemon=True,name='pulse-telegram').start()
+    import weekly
+    threading.Thread(target=weekly.worker,daemon=True,name='pulse-weekly').start()

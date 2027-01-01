@@ -1392,6 +1392,13 @@ async function copyInvite(btn){
  catch{field.select();btn.textContent='Скопируйте выделенную ссылку'}
 }
 
+async function weeklyPreview(button){
+ button.disabled=true;button.textContent='Готовлю отчёт…'
+ try{
+  const a=await api('telegram',{op:'weekly-preview'})
+  if(button.isConnected)panel('Последние 7 полных дней','<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(a.report)+'</p><button onclick="telegram()">Назад</button>')
+ }catch(err){watchFail(err)}finally{button.disabled=false;button.textContent='Предпросмотр'}
+}
 async function telegram(op='status',extra={}){
  if(['approve','preferences'].includes(op))Object.assign(extra,{zone:tz(),prefs:drinkPrefs()})
  let a
@@ -1404,7 +1411,10 @@ async function telegram(op='status',extra={}){
  else if(!a.bot)body=`<p>1. Откройте <a target="_blank" rel="noopener noreferrer" href="https://t.me/BotFather">@BotFather</a> в Telegram. Отправьте <b>/newbot</b> и создайте отдельного бота для Pulse.</p>
  <p>2. Вставьте полученный токен здесь. Он сохранится только на сервере Pulse вне дневника.</p>
  <form onsubmit="event.preventDefault();connectTelegram(this)"><input class="wide" type="password" name="token" autocomplete="off" placeholder="Токен от BotFather" required><button class="main wide">Подключить бота</button></form>`
- else if(a.connected)body=`<p>✓ @${esc(a.bot)} · ваш чат подключён</p>${a.guest?'':invitePanel(a,op)}
+ else if(a.connected)body=`<p>✓ @${esc(a.bot)} · ваш чат подключён</p>${a.guest?'':`<section class="rx"><h2>Еженедельный отчёт</h2>
+ <p>Понедельник, 09:00 · ${esc(a.zone)}<br>${a.weekly?'Следующий отчёт · '+dateLabel(a.weekly):'Отправка выключена'}</p>
+ <small>В личный чат поступят сводка за неделю и возможные совпадения за всю историю.</small>
+ <div class="row"><button onclick="telegram('weekly',{enabled:${!a.weekly}})">${a.weekly?'Отключить':'Включить'}</button><button onclick="weeklyPreview(this)">Предпросмотр</button></div></section>`+invitePanel(a,op)}
  <section class="rx"><h2>Запись в дневник</h2><p>Отправьте боту текст, голосовое до 3 минут или фото еды с подписью. Бот уточнит непонятное, сохранит запись и предложит отмену. На вопрос можно ответить голосом или текстом в течение 15 минут. /cancel — отменить вопрос, /help — подсказка.</p>
  <p>Задайте вопрос голосом или текстом. Например, «Какие лекарства ещё остались на сегодня?» Быстрые команды · /today, /water, /food, /meds. Для вопросов по истории · /ask и текст вопроса.</p><p>Часовой пояс бота · ${esc(a.zone)}. Чтобы обновить пояс и объёмы воды, примените настройки этого устройства.</p>
  <button class="wide" onclick="telegram('preferences')">Обновить пояс и ёмкости</button>${op==='preferences'?'<small>Обновлено</small>':''}</section><p>В назначенное время бот пришлёт напоминание. «Принял по плану» записывает всю запланированную дозу на момент нажатия. Для другой дозы или времени откройте план в Pulse.</p>
