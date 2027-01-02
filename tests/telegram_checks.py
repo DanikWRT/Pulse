@@ -562,6 +562,65 @@ def check(temp,guest_browser):
                     visit('/logout','',key)
                     visit('/feed',cookie=key,status=401)
             finally:srv.shutdown()
+        import tg_pills,tg_lookup,tg_parts
+        cfg=bot.load()
+        z=journal.zone(cfg['zone'])
+        now=datetime(2026,1,3,2,15,tzinfo=z)
+        with closing(r.db()) as c,c:
+            key=t.inventory(c,dict(name='Тест ночной',form='таблетка',ingredient='Макет',alias='',mg='10'))['id']
+            t.course(c,dict(med=key,start='2026-01-02',finish='2026-01-03',important=False,times=[dict(time='21:00',qty='1')]),z)
+            body,menu=tg_pills.menu(c,cfg)
+            choices=[x[0] for x in menu['inline_keyboard'] if 'Тест ночной' in x[0]['text']]
+            assert len(choices)==1 and 'Вчера' in choices[0]['text'],choices
+        def tap(action):
+            return bot.action(cfg,dict(data=action,message=dict(chat=msg['chat'],message_id=299),**{'from':dict(id=cfg['chat'])}))
+        now=now.replace(minute=29)
+        assert '02:29' in tap(choices[0]['callback_data'])
+        try:tap(choices[0]['callback_data'])
+        except t.Invalid:pass
+        else:raise AssertionError('duplicate night click')
+        with closing(r.db()) as c:
+            assert t.board(c,'2026-01-03',z)['totals'][key]=='10'
+            assert next(x for x in t.board(c,'2026-01-03',z)['slots'] if x['med']==key)['status']=='later'
+            assert next(x for x in t.board(c,'2026-01-02',z)['slots'] if x['med']==key)['logged']=='2026-01-03T02:29'
+        print('Night buttons OK')
+        def respond(obj):return json.dumps(dict(choices=[dict(message=dict(content=json.dumps(obj,ensure_ascii=False)))]))
+        fruit=dict(kind='Еда',title='Яблоко',at='2026-01-03T02:29',end='',precision='точно',value=None,zone='',foods=['яблоко'])
+        drink=dict(kind='Вода',title='Вода',at=fruit['at'],end='',precision='точно',value=225,zone='',fragment='225 мл')
+        sample=dict(events=[dict(fruit,fragment='Съел яблоко')],issues=[dict(fragment='выпил воды',question='Сколько воды?')])
+        with patch.object(tg_split,'split',return_value=dict(intent='log')),patch.object(r,'chat',side_effect=[respond(sample),respond(dict(events=[drink]))]):
+            assert send(710,text='Съел яблоко, выпил воды')
+            assert 'Яблоко' in log[-1][1]['text'] and 'Сколько воды' in log[-1][1]['text'],log[-1]
+            now=now.replace(minute=35)
+            assert send(711,text='225 мл')
+            assert '225 мл' in log[-1][1]['text'] and '02:29' in log[-1][1]['text'],log[-1]
+        with closing(r.db()) as c:
+            assert c.execute('select count(*) from events e join tg_inbox i on i.source=e.source where i.mid in (710,711)').fetchone()[0]==2
+        with patch.object(r,'chat',side_effect=[respond(dict(events=[fruit,dict(drink,value='x',at='bad')])),respond(dict(events=[drink]))]):
+            result=r.parse('Съел яблоко и выпил воды 225 мл','',fruit['at'],{},interactive='parts')
+            assert len(result['events'])==2,result
+        print('Partial parsing and targeted repair OK')
+        plan=dict(intent='log',meds=[('я выпил таблетку макетофарм','макетофарм')],other=[])
+        with patch.object(tg_split,'split',return_value=plan):
+            assert send(712,text='Я выпил таблетку макетофарм')
+            assert '/drafts' in log[-1][1]['text'],log[-1]
+        example='Макетофарм инструкция по применению 1 таб. демовещество 10 мг Вспомогательные вещества'
+        cards=tg_lookup.extract(example,tg_lookup.ROOT+'demo','таблетка')
+        assert len(cards)==1
+        with patch.object(tg_lookup,'lookup',return_value=cards):tg_lookup.task(bot,cfg)
+        keyboard=log[-1][1]['reply_markup']['inline_keyboard']
+        code=keyboard[0][0]['callback_data']
+        assert 'Сохранить' in keyboard[0][0]['text'],keyboard
+        now=now.replace(day=4)
+        assert '2026-01-03 02:35' in tap(code)
+        try:tap(code)
+        except t.Invalid:pass
+        else:raise AssertionError('duplicate draft')
+        with closing(r.db()) as c:
+            med=next(m for m in t.meds(c) if m['name']=='Макетофарм')
+            assert t.board(c,'2026-01-03',z)['totals'][med['id']]=='10'
+        print('Delayed medication confirmation OK')
+
         print('Trial access OK')
         print('Telegram web login and two-way sync OK')
 

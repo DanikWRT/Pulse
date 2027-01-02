@@ -87,6 +87,9 @@ def parse(text,pic,now,prefs,interactive=False):
         prompt+=' Ответы на уточнения дополняют запись, последняя поправка важнее предыдущей. Если симптом прошёл, сохрани эпизод в прошлом, а не только отсутствие сейчас. Если названо время прекращения, но неизвестно начало, запиши это время примерно, поясни в title и не выдумывай длительность. Сегодня и вчера отсчитывай от указанного текущего времени.'
     if interactive:prompt+=' Для сообщений об ощущениях сейчас фиксируй момент наблюдения, а не начало эпизода. Если пользователь описывает текущее состояние и не указал иного времени, ОБЯЗАТЕЛЬНО запиши события с at равным текущему времени. Контекст «после еды», «после прогулки» и подобные обстоятельства сохрани в title. Не уточняй время начала или состав еды, не создавай отдельное событие еды по одному упоминанию контекста. Привычные повторения в описании не являются отдельными событиями. Каждый различный симптом выдели отдельно, сохрани указанные стороны тела. Не спрашивай интенсивность.'
     if interactive:prompt+=' Явная дата в начале сообщения относится ко всем событиям, пока не названа другая. Утренний рассказ о сне: различай время засыпания, пробуждения и изменение состояния через указанный промежуток. Если человек объясняет текущий симптом ранее съеденным или выпитым без отдельного сообщения о приёме, оставь это как предположение пользователя в title симптома. Не создавай в этом случае события еды или напитков. Не приписывай им время засыпания. Укажи зону симптома, если она названа.'
+    if interactive=='parts':
+        import tg_parts
+        prompt+=tg_parts.PROMPT
     content=text if not photos else [{'type':'text','text':text or 'Опиши фото дневника'}]+[{'type':'image_url','image_url':{'url':image}} for image in photos]
     p=dict(model=model,messages=[dict(role='system',content=prompt),dict(role='user',content=content)],temperature=0,max_tokens=2200,reasoning_effort='none',stream=False)
     try:return parse_response(p,text,pic,now,prefs,interactive)
@@ -98,6 +101,13 @@ def parse(text,pic,now,prefs,interactive=False):
 def parse_response(p,text,pic,now,prefs,interactive):
     result=json.loads(chat('События и фото',p))['choices'][0]['message']['content']
     obj=json.loads(result[result.index('{'):result.rindex('}')+1])
+    if interactive=='parts':
+        import tg_parts
+        try:return tg_parts.collect(obj,p,text,now,prefs)
+        except (ValueError,TypeError,KeyError,AttributeError):
+            p['messages'].extend([dict(role='assistant',content=result[:6000]),
+                                  dict(role='user',content='Верни корректный JSON с массивами events и issues. Сохрани ясные факты, уточняй только неясные.')])
+            raise ValueError('invalid parts')
     if interactive and isinstance(obj.get('question'),str) and obj['question'].strip():return dict(question=obj['question'][:250])
     raw=obj['events']
     check(type(raw)==list and 0<len(raw)<=30)

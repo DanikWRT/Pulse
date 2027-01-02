@@ -102,7 +102,7 @@ def board(c,day,tz):
     for mid,mg,stamp in c.execute("select d.med,case when d.mg='0' then d.qty else d.mg end,json_extract(e.body,'$.at') from doses d join events e on e.id=d.event"):
         if journal.convert(stamp,journal.UTC,tz)[:10]==day:totals[mid]=totals.get(mid,Decimal(0))+Decimal(mg)
     return dict(routine=routine(c),meds=meds(c),plans=plans,slots=entries,totals={k:fmt(v) for k,v in totals.items()})
-def record(c,a,tz,precision="точно"):
+def record(c,a,tz,precision="точно",*,live_slot=False):
     mid=a['med'];m=one(c,'select * from meds where id=? and active=1',(mid,))
     qty=num(a['qty']);application=m['form'] in SPECIAL[-2:]
     if application:require(qty==1,'Одно нанесение за отметку')
@@ -113,7 +113,11 @@ def record(c,a,tz,precision="точно"):
         s=one(c,'select s.*,p.tz,p.med from slots s join courses p on p.id=s.course where s.id=?',(slot,))
         require(s['med']==mid and not s['skipped'] and not c.execute('select 1 from doses where slot=?',(slot,)).fetchone(),'Этот приём уже закрыт')
         z=journal.zone(s['tz'])
-        require(s['day']==journal.convert(stamp,tz,z)[:10],'Приём можно отметить только за соответствующую дату плана')
+        if live_slot:
+            local=journal.convert(s['day']+'T'+s['at'],z,tz)
+            previous=(datetime.fromisoformat(stamp)-timedelta(days=1)).date().isoformat()
+            require(previous<=local[:10] and local<=stamp and num(s['qty'])==qty,'Обновите список приёмов')
+        else:require(s['day']==journal.convert(stamp,tz,z)[:10],'Приём можно отметить только за соответствующую дату плана')
     else:
         for p in rows(c,'select * from courses where med=?',(mid,)):
             d=journal.convert(stamp,tz,journal.zone(p['tz']))[:10]

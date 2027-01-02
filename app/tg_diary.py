@@ -10,9 +10,9 @@ import diary_questions as questions
 import treatment as t
 
 wake=threading.Event()
-import observations,tg_history
+import observations,tg_history,tg_pills,tg_parts,tg_lookup
 
-HELP=('/watch — мои наблюдения и команды для записи.\nОтправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
+HELP=('/drafts — неподтверждённые препараты (30 дней)\n/pills — открытые приёмы за сегодня и вчера\n/watch — мои наблюдения и команды для записи.\nОтправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
       'К альбому до 10 фото пришлите следом голосовое или текст. /album — разобрать без пояснения. Пример: «Выпил 250 мл воды». '
       'На вопрос можно ответить голосом или текстом в течение 15 минут.\n'
       'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
@@ -33,6 +33,8 @@ def init(c):
 
 def clear(c):
     tg_doses.setup(c)
+    tg_lookup.setup(c)
+    c.execute('delete from tg_cards')
     c.execute('delete from tg_choices')
     c.execute('delete from tg_inbox')
     c.execute('delete from tg_question')
@@ -172,15 +174,35 @@ def interpret(bot,cfg,c,msg,stage,previous):
     t.require(len(data['text'])<=4000,'Слишком длинная запись. Разделите её на части.')
     tz=journal.zone(data['zone'])
     stage[0]='разобрать запись с помощью Qwen'
+    remaining=data.pop('remaining',[])
+    if (data.get('partial') or (plan.get('intent')=='log' and not plan.get('meds'))) and not (
+            watch and observations.norm(text).strip(' .!') in ('есть','нет')):
+        prepared,issues=tg_parts.prepare(c,data,tz)
+        return tg_parts.queue(prepared,issues+remaining,data)
     split=tg_split.separate(c,data,tz,plan)
     if split and split.get('reply'):return split
     if split:tg_history.note(medicine=data['text'][:600],at=data['now'],zone=data['zone'])
-    prepared=finish(bot,cfg,c,msg,stage,data,tz,text,watch)
+    cards=[]
+    if split and split.get('blocked'):
+        prepared=dict(clear=True,reply='Препараты не отмечены. Уточните фактический приём отдельно.')
+    else:
+        if split:
+            for phrase,name in plan.get('meds',[])[:10]:
+                candidate=data if data.get('heardName') else dict(data,heardName=name,text=phrase)
+                card=tg_lookup.draft(c,cfg,candidate)
+                if card:cards.append(card)
+        if cards and len(cards)==len(plan['meds']):
+            prepared=dict(clear=True)
+        else:prepared=finish(bot,cfg,c,msg,stage,data,tz,text,watch)
+        if cards:
+            prepared['cards']=cards
+            prompt='Пришлю карточку.' if all(x['status']=='manual' for x in cards) else 'Проверю название и форму через интернет-поиск.'
+            prepared['reply']=(prepared.get('reply','')+'\n'+prompt+' Время сохранено. Черновики · /drafts').strip()
     if split and split.get('side'):
         prepared['side']=split['side']
         if prepared.get('reply'):
             prepared['reply']='По препаратам · '+prepared['reply']
-    return prepared
+    return tg_parts.queue(prepared,(split or {}).get('issues',[])+remaining,data)
 
 def finish(bot,cfg,c,msg,stage,data,tz,text,watch):
     if watch and not data.get('albumFiles') and not data['pic'] and observations.norm(data['text']).strip(' .!') in ('есть','нет'):
@@ -273,6 +295,7 @@ def save(c,session,mid,prepared):
     if prepared.get('clear'):c.execute('delete from tg_question where session=?',(session,))
     if 'pending' in prepared:
         c.execute('insert or replace into tg_question values(?,?,?)',(session,time.time()+900,json.dumps(prepared['pending'],ensure_ascii=False)))
+    for card in prepared.get('cards',[]):tg_lookup.save(c,session,card)
     receipt=''
     extraSource=None
     if prepared.get('side'):
@@ -317,6 +340,8 @@ def save(c,session,mid,prepared):
             name=observations.attach_source(c,data['watch'],source) if 'dose' in result else observations.name_of(c,data['watch'])
             answer='Наблюдение «'+name+'»\n'+answer
         if result.get('notice'):answer+='\n'+result['notice']
+    if 'data' in prepared and prepared.get('followup'):
+        answer=answer[:2400]+'\n'+prepared['followup']
     if receipt:answer=receipt+'\n'+answer
     if extraSource:
         if source:
@@ -390,7 +415,10 @@ def process_row(bot,cfg,c,row):
                 extra=dict(reply_markup=dict(keyboard=[[dict(text=x) for x in buttons[i:i+3]] for i in range(0,len(buttons),3)],
                                             resize_keyboard=True,one_time_keyboard=True))
     if not members.active(bot.load(),cfg):return False
+    if reply==HELP:
+        extra=dict(reply_markup=dict(keyboard=[[dict(text=tg_pills.OPEN['text'])]],resize_keyboard=True,is_persistent=True))
     markup=extra.get('reply_markup',{})
+    if source and not offered:markup['inline_keyboard'].append([tg_pills.OPEN])
     tg_history.note(buttons=[b['text'] for row in markup.get('inline_keyboard',markup.get('keyboard',[])) for b in row],delivered=False)
     bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=reply,
              reply_parameters=dict(message_id=mid,allow_sending_without_reply=True),**extra)

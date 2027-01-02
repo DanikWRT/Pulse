@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from contextlib import closing
 import ritm as r
 import treatment as t
-import journal,tg_diary,members,tg_doses
+import journal,tg_diary,members,tg_doses,tg_pills,tg_lookup
 
 path=r.data/'telegram.json'
 lock=threading.RLock()
@@ -191,6 +191,7 @@ def keyboard(code,menu='main',slot=None,now=None):
         rows.append([back])
     elif menu=='confirm':rows=[[btn('Подтвердить пропуск','skip'),back]]
     else:rows=[[btn('✅ Принял по плану','take')],[btn('Перенести','delay'),btn('Пропустить','confirm')]]
+    if menu=='main':rows.append([tg_pills.OPEN])
     return dict(inline_keyboard=rows)
 
 def action(cfg,q):
@@ -208,6 +209,16 @@ def action(cfg,q):
         return result
     with closing(members.database(cfg)) as c,c:
         c.execute('begin immediate')
+        if code=='card':
+            import sys
+            answer=tg_lookup.action(sys.modules[__name__],cfg,c,op)
+            if op.rsplit(':',1)[-1] not in ('edit','search'):
+                try:call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=answer,reply_markup=dict(inline_keyboard=[]))
+                except Failed:pass
+            return answer
+        if code=='pills':
+            import sys
+            return tg_pills.action(sys.modules[__name__],cfg,c,op,msg)
         if code=='dose':
             import sys
             return tg_doses.select(sys.modules[__name__],cfg,c,op,msg)
@@ -276,6 +287,16 @@ def handle(cfg,update):
         store(cfg)
         call(cfg,'sendMessage',chat_id=uid,text='Вернитесь в Pulse и подтвердите подключение этого чата.')
     elif profile:
+        import sys
+        try:
+            if tg_lookup.handle(sys.modules[__name__],profile,msg):return
+        except t.Invalid as err:
+            call(profile,'sendMessage',chat_id=uid,text=str(err))
+            return
+        if text.split('@')[0] in ('/pills','💊 Открытые приёмы'):
+            with closing(members.database(profile)) as c:body,markup=tg_pills.menu(c,profile)
+            call(cfg,'sendMessage',chat_id=uid,text=body,reply_markup=markup)
+            return
         if text in ('/online','/start online','/web'):
             import trial
             url=trial.origin()
@@ -360,5 +381,6 @@ def start():
     init()
     threading.Thread(target=tg_diary.worker,daemon=True,name='pulse-inbox').start()
     threading.Thread(target=worker,daemon=True,name='pulse-telegram').start()
+    threading.Thread(target=tg_lookup.worker,daemon=True,name='pulse-drug-lookup').start()
     import weekly
     threading.Thread(target=weekly.worker,daemon=True,name='pulse-weekly').start()

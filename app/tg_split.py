@@ -16,7 +16,15 @@ other всё остальное, включая жидкость, которой
 def split(text):
     payload=dict(model=r.model,temperature=0,reasoning_effort='none',max_tokens=2600,
         messages=[dict(role='system',content=PROMPT),dict(role='user',content=text)])
-    raw=json.loads(r.chat('Разделение фразы',payload,timeout=45))['choices'][0]['message']['content']
+    for attempt in range(2):
+        raw=json.loads(r.chat('Исправление фразы' if attempt else 'Разделение фразы',payload,timeout=45))['choices'][0]['message']['content']
+        try:return decode(text,raw)
+        except (ValueError,KeyError,TypeError,AttributeError,IndexError):
+            if attempt:raise ValueError('invalid split')
+            payload['messages'].extend([dict(role='assistant',content=str(raw)[:6000]),
+                dict(role='user',content='Ответ не прошёл проверку. Исправь формат и фрагменты. Используй только исходные слова в том же порядке, без исправления названий. Верни JSON.')])
+
+def decode(text,raw):
     obj=json.loads(raw[raw.index('{'):raw.rindex('}')+1])
     if obj['intent'] in ('question','unclear'):return dict(intent=obj['intent'])
     if obj['intent']!='log':raise ValueError()
@@ -74,8 +82,6 @@ def separate(c,data,tz,plan):
     meds=plan.get('meds',[])
     if not meds:return None
     original=speech.norm(data['text'])
-    if re.search(r'\b(?:не|нет|забыл\w*|пропус\w*|планирую|завтра|через|или|надо|нужно|потом|буду|выпью|перен\w*)\b|\?',original):
-        return dict(reply='Уточните, что уже произошло. Ничего не записано.',clear=True)
     # Some models emit a shared verb or time as its own span.
     other=[]
     context=[]
@@ -90,8 +96,7 @@ def separate(c,data,tz,plan):
     pieces=context+[p for p,n in meds]
     medicine=' '.join(pieces)
     names=[n for _,n in meds]
-    if len(set(names))!=len(names) and len(names)>1:
-        return dict(reply='Повторяются названия. Уточните каждый приём отдельно.',clear=True)
+    blocked=len(set(names))!=len(names) or bool(re.search(r'\b(?:не|нет|забыл\w*|пропус\w*|планирую|завтра|через|или|надо|нужно|потом|буду|выпью|перен\w*)\b|\?',medicine))
     # Only reduce to a plan selection when no quantity or other detail is lost.
     tail=medicine
     for name in names:
@@ -116,7 +121,7 @@ def separate(c,data,tz,plan):
         medicine='Принял '+' и '.join(names)
         data['now']=when
     if len(names)==1 and names[0]:data['heardName']=names[0]
-    side=None
+    side=None;issues=[]
     if other:
         phrase=', '.join(other)
         stamp=data['now']
@@ -124,13 +129,16 @@ def separate(c,data,tz,plan):
         extra=dict(data,text=phrase,source=t.uid(),now=stamp)
         import hydration
         water=hydration.simple_water(re.sub(r'^запил[аи]?\s+','',phrase),data['prefs'],stamp)
-        parsed=[water] if water else r.parse(phrase,'',stamp,data['prefs'],interactive=True)
-        if isinstance(parsed,dict) or any(e['kind']=='Лекарство' or not e['at'] or
-                (e['kind']=='Вода' and e['value'] is None) for e in parsed):
-            side=dict(warning='Другие события не записаны. Уточните отдельно · '+phrase[:250])
+        import tg_parts
+        if water:parsed=[water]
         else:
+            try:parsed,issues=tg_parts.parse(extra,tz)
+            except Exception:
+                parsed=[]
+                issues=[dict(text=phrase,question='Уточните эту часть сообщения.',now=stamp)]
+        if parsed:
             result=speech.fresh(c,extra,tz,dict(events=parsed),mixed=True)
             side=dict(data=extra,result=result) if result.get('events') else dict(warning='Другие события уже есть в дневнике.')
 
     data['text']=medicine
-    return dict(side=side)
+    return dict(side=side,issues=issues,blocked=blocked)
