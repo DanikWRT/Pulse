@@ -110,7 +110,7 @@ def check(temp,guest_browser):
                 return [dict(kind='Еда',title='По фото, предположительно · завтрак',at=stamp,end='',precision='точно',value=None,zone='')]
             if '\n' not in text:return dict(question='Где болит?')
             return [dict(kind='Симптом',title='Боль',at=stamp,end='',precision='точно',value=3,zone='Спина')]
-        with patch.object(r,'parse',mock_parse),patch.object(diary,'fetch',return_value=b'\xff\xd8test\xff\xd9'):
+        with patch.object(diary.tg_package,'scan',return_value=dict(kind='other')),patch.object(r,'parse',mock_parse),patch.object(diary,'fetch',return_value=b'\xff\xd8test\xff\xd9'):
             assert send(102,text='Болит')
             assert 'Где болит?' in log[-1][1]['text']
             now=now.replace(minute=35)
@@ -633,6 +633,30 @@ def check(temp,guest_browser):
             med=next(m for m in t.meds(c) if m['name']=='Макетофарм')
             assert t.board(c,'2026-01-03',z)['totals'][med['id']]=='10'
         print('Delayed medication confirmation OK')
+        package=dict(kind='package',name='Фототест',form='таблетка',mg='25',ingredient='Макет',single=True,composition='Макет 25 мг')
+        match=dict(name='Фототест',form='таблетка',mg='25',ingredient='Макет',url=tg_lookup.ROOT+'demo')
+        def counts():
+            with closing(r.db()) as c:
+                return [c.execute('select count(*) from '+table).fetchone()[0] for table in ('events','doses','courses','meds')]
+        old=counts()
+        with patch.object(diary,'fetch',return_value=b'\xff\xd8test\xff\xd9'),patch.object(r,'chat',return_value=respond(package)):
+            assert send(713,photo=[dict(file_id='fake',width=500,height=500)])
+            assert 'Приём не отмечен' in log[-1][1]['text'],log[-1]
+        with patch.object(tg_lookup,'lookup',return_value=[dict(match,mg='50'),match]):tg_lookup.task(bot,cfg)
+        buttons=log[-1][1]['reply_markup']['inline_keyboard']
+        assert 'Расхождение' in log[-1][1]['text'] and 'Сохранить в справочник №2' in buttons[0][0]['text']
+        save=buttons[0][0]['callback_data']
+        try:tap(save[:-1]+'0')
+        except t.Invalid:pass
+        else:raise AssertionError('conflict accepted')
+        assert counts()==old
+        assert 'В справочнике' in tap(save)
+        assert counts()==old[:3]+[old[3]+1]
+        with patch.object(diary,'fetch',return_value=b'\xff\xd8test\xff\xd9'),patch.object(r,'chat',return_value=respond(package)):
+            assert send(714,photo=[dict(file_id='fake',width=500,height=500)])
+            assert 'Уже есть' in log[-1][1]['text']
+        assert counts()==old[:3]+[old[3]+1]
+        print('Photo inventory only OK')
 
         print('Trial access OK')
         print('Telegram web login and two-way sync OK')

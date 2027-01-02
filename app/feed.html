@@ -490,6 +490,16 @@ async function reminder(){
  }catch{}
 }
 let planTab=0
+function planRows(slots){
+ const groups=['Без отметки','Принято','Пропущено']
+ const sorted=slots.map((s,i)=>({s,i,group:s.status==='taken'?1:s.status==='skip'?2:0}))
+ sorted.sort((a,b)=>a.group-b.group||a.s.at.localeCompare(b.s.at))
+ for(let i=0;i<sorted.length;i++){
+  const item=sorted[i]
+  if(!i||item.group!==sorted[i-1].group)item.heading=groups[item.group]+' · '+sorted.filter(x=>x.group===item.group).length
+ }
+ return sorted
+}
 function selectPlanTab(index){
  planTab=index
  for(let i=0;i<3;i++){
@@ -512,9 +522,9 @@ async function plan(day=planDay||local().slice(0,10),marker=null){
 <button class="main wide" style="margin-bottom:14px" onclick="rxResume()">${rxDraft||rxPhotos.length?'Продолжить импорт по фото':'Импорт по фото · Qwen'}</button>
  <div id="planPane0" ${planTab===0?'':'hidden'}><div class="row"><button onclick="moveDay(-1)">‹</button><input type="date" value="${day}" onchange="if(this.value)plan(this.value)"><button onclick="moveDay(1)">›</button><button onclick="plan(local().slice(0,10))">Сегодня</button></div>
  <p><small>Приёмы указаны в поясе курса. Напоминания на странице работают, пока дневник открыт.</small></p>
- ${b.slots.map((s,i)=>{
+ ${planRows(b.slots).map(({s,i,heading})=>{
  let m=medName(s.med),label={taken:'Принято',skip:'Пропущено',later:'По плану',missed:'Нет отметки',due:'Время прошло'}[s.status]
- return `<section class="rx ${s.important?'flag':''}"><strong>${s.at} · ${esc(m.name)}</strong><br><small>${s.original!==s.at?'Перенос с '+s.original+' · ':''}${esc(s.tz)} · ${label}</small>
+ return `${heading?'<h3>'+heading+'</h3>':''}<section class="rx ${s.important?'flag':''}"><strong>${s.at} · ${esc(m.name)}</strong><br><small>${s.original!==s.at?'Перенос с '+s.original+' · ':''}${esc(s.tz)} · ${label}</small>
  <p>План · ${doseText(m,s.qty)}${s.important?' · ⚑ Важно':''}</p>
  ${s.notes?'<p>'+esc(s.notes)+'</p>':''}
  ${s.important&&['missed','skip','due'].includes(s.status)?'<p>Проверьте назначение врача на случай пропуска. Доза не переносится автоматически.</p>':''}

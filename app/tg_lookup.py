@@ -1,7 +1,7 @@
 """Persistent per-profile medication drafts. No external model or agent access to diary."""
 import json,re,html,secrets,threading,urllib.request,urllib.parse,time
 from contextlib import closing
-import treatment as t,speech,journal,members
+import treatment as t,speech,journal,members,tg_package
 
 wake=threading.Event()
 ROOT='https://www.vidal.ru/drugs/'
@@ -79,6 +79,7 @@ def lookup(body):
 
 def display(code,version,b,status):
     def btn(label,action):return dict(text=label,callback_data=f'card:{code}:{version}:{action}')
+    if b.get('package'):return tg_package.display(b,status,btn)
     lines=['Распознано «'+b['name']+'» · '+b['stamp'].replace('T',' ')+' · '+b['zone'],
            'Количество · '+(b['qty'] or 'уточните через «Изменить»')]
     rows=[]
@@ -112,6 +113,13 @@ def action(bot,cfg,c,op):
         bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=f'Название {code}:{v}\nОтветьте только названием с упаковки. Повторю поиск по названию и форме. Дата и количество сохранятся.',
                  reply_markup=dict(force_reply=True))
         return 'Введите название'
+    if act=='edit' and b.get('package'):
+        x=b['cards'][0] if b.get('edited') else b['package']
+        template=' | '.join([b['name'] if not b.get('edited') else x['name'],x['form'] or 'форма',x['mg'] or 'мг',x['ingredient'] or 'вещество'])
+        c.commit()
+        bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=f'Карточка {code}:{v}\nОтветьте одной строкой. Название | форма | мг на единицу | действующее вещество\n'+template,
+                 reply_markup=dict(force_reply=True))
+        return 'Введите данные с упаковки'
     if act=='edit':
         x=b['cards'][0] if b['cards'] else b
         template=' | '.join([x['name'],x['form'] or 'форма',x.get('mg','мг'),x.get('ingredient','вещество'),b['qty'] or 'количество'])
@@ -120,10 +128,17 @@ def action(bot,cfg,c,op):
                  reply_markup=dict(force_reply=True))
         return 'Введите данные с упаковки'
     if act=='search':
+        b.pop('edited',None)
         c.execute("update tg_cards set status='queued',version=version+1 where code=?",(code,))
         c.commit();wake.set()
         return 'Ищу в справочнике'
     if act=='cancel':answer='Черновик удалён'
+    elif b.get('package'):
+        t.require(act.isdigit() and int(act)<len(b['cards']))
+        card=b['cards'][int(act)]
+        t.require(b.get('edited') or not tg_package.comparison(b,card),'Сверьте данные через «Изменить».')
+        t.inventory(c,dict(card,alias=''))
+        answer='✅ В справочнике · '+tg_package.describe(card)+'\nПриём не отмечен.'
     else:
         t.require(act.isdigit() and int(act)<len(b['cards']) and b['qty'])
         card=b['cards'][int(act)]
@@ -156,17 +171,22 @@ def handle(bot,cfg,msg):
                 name=t.norm(text)
                 t.require(allowed(name),'Укажите только название препарата.')
                 t.require(not any(speech.match_name(m,name) for m in t.meds(c)),'Препарат уже есть в справочнике. Проверьте /pills.')
-                b.update(name=name,cards=[])
+                b.update(name=name,cards=[],edited=False)
                 c.execute("update tg_cards set body=?,version=version+1,status='queued' where code=?",(json.dumps(b),code))
                 c.commit();wake.set()
                 bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text='Повторяю поиск · '+name)
                 return True
             fields=[x.strip() for x in text.split('|')]
-            t.require(len(fields)==5,'Укажите пять полей через |. Ответьте на сообщение с шаблоном ещё раз.')
-            name,form,mg,ingredient,qty=fields
+            if b.get('package'):
+                t.require(len(fields)==4,'Укажите четыре поля через | без количества принятых таблеток.')
+                name,form,mg,ingredient=fields
+                b['edited']=True
+            else:
+                t.require(len(fields)==5,'Укажите пять полей через |. Ответьте на сообщение с шаблоном ещё раз.')
+                name,form,mg,ingredient,qty=fields
             t.require(form in FORMS,'Форма должна быть «таблетка» или «капсула».')
             b['cards']=[dict(name=t.clean(name,55),form=form,mg=t.fmt(t.num(mg)),ingredient=t.clean(ingredient))]
-            b['qty']=t.fmt(t.num(qty))
+            if not b.get('package'):b['qty']=t.fmt(t.num(qty))
             c.execute("update tg_cards set body=?,version=version+1,status='sent' where code=?",(json.dumps(b),code))
             c.commit()
             send(bot,cfg,code,version+1,b,'sent')
@@ -185,6 +205,7 @@ def task(bot,cfg):
         code,v,body,status=row
         b=json.loads(body)
         if status=='queued':
+            b.pop('edited',None)
             try:b['cards']=lookup(b)
             except Exception:b['cards']=[]
             with c:

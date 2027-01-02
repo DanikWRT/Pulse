@@ -10,9 +10,9 @@ import diary_questions as questions
 import treatment as t
 
 wake=threading.Event()
-import observations,tg_history,tg_pills,tg_parts,tg_lookup
+import observations,tg_history,tg_pills,tg_parts,tg_lookup,tg_package
 
-HELP=('/drafts — неподтверждённые препараты (30 дней)\n/pills — открытые приёмы за сегодня и вчера\n/watch — мои наблюдения и команды для записи.\nОтправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
+HELP=('Сфотографируйте одну упаковку для добавления в справочник без отметки приёма. Для нескольких ракурсов отправьте альбом и /album.\n/drafts — неподтверждённые препараты (30 дней)\n/pills — открытые приёмы за сегодня и вчера\n/watch — мои наблюдения и команды для записи.\nОтправьте текст, голосовое до 3 минут или фото с подписью или без неё. '
       'К альбому до 10 фото пришлите следом голосовое или текст. /album — разобрать без пояснения. Пример: «Выпил 250 мл воды». '
       'На вопрос можно ответить голосом или текстом в течение 15 минут.\n'
       'Спросите голосом или текстом «Что я сегодня ел?» или «Сколько воды выпил?».\n'
@@ -213,6 +213,10 @@ def finish(bot,cfg,c,msg,stage,data,tz,text,watch):
     elif data.get('albumFiles'):
         stage[0]='загрузить альбом'
         pictures=[picture(bot,cfg,f) for f in data['albumFiles']]
+        if not watch:
+            stage[0]='проверить фото упаковки'
+            package=tg_package.prepare(c,cfg,data,pictures)
+            if package:return package
         stage[0]='разобрать альбом с помощью Qwen'
         parsed=r.parse(data['text'],pictures,data['now'],data['prefs'],interactive=True)
         if isinstance(parsed,dict):result=parsed
@@ -228,6 +232,11 @@ def finish(bot,cfg,c,msg,stage,data,tz,text,watch):
             (symptoms or parsed)[0]['photos']=pictures
             result=dict(events=parsed)
     elif data['pic']:
+        if not watch:
+            stage[0]='проверить фото упаковки'
+            package=tg_package.prepare(c,cfg,data,[data['pic']])
+            if package:return package
+            stage[0]='разобрать запись с помощью Qwen'
         parsed=r.parse(data['text'],data['pic'],data['now'],data['prefs'],interactive=True)
         result=parsed if isinstance(parsed,dict) else dict(events=parsed)
     elif data.get('selectMed'):
