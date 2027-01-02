@@ -40,7 +40,7 @@ def enrich(e,text,now,prefs,single):
     if e.get('kind') in ('Сон','Пробуждение','Самочувствие') and not e.get('state'):
         note=e['title'].casefold()
         if 'не ' not in note:
-            if re.search('разбит|плохо|ужасно',note):e['state']='плохо'
+            if re.search(r'разбит|плохо|ужасно|(?:проснул\w*|вставал\w*|встал\w*) (?:трудно|тяжело)|(?:трудно|тяжело) (?:проснул\w*|встал\w*|вставал\w*)',note):e['state']='плохо'
             elif re.search('отлично|хорошо|бодрым',note):e['state']='хорошо'
     if e.get('kind') in ('Вода','Напиток','Алкоголь'):
         from hydration import beverage

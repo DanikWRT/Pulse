@@ -20,7 +20,14 @@ def split(text):
     obj=json.loads(raw[raw.index('{'):raw.rindex('}')+1])
     if obj['intent'] in ('question','unclear'):return dict(intent=obj['intent'])
     if obj['intent']!='log':raise ValueError()
-    try:return spans(text,obj['parts'])
+    # For diary-only entries the next parser consumes the complete original.
+    # Do not require the intent classifier to reproduce dates or punctuation.
+    parts=obj.get('parts')
+    if isinstance(parts,list) and 1<=len(parts)<=30 and all(
+            isinstance(p,dict) and p.get('kind')=='other' and isinstance(p.get('text'),str)
+            and p['text'].strip() for p in parts):
+        return dict(intent='log',meds=[],other=[text])
+    try:return spans(text,parts)
     except ValueError:
         # Qwen sometimes distributes one verb over several drugs. Reconstruct
         # exclusively from the user's words, preserving all times and numbers.

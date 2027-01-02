@@ -196,6 +196,15 @@ def check(temp,guest_browser):
             with patch.object(r,'chat',return_value=json.dumps(dict(choices=[dict(message=dict(content='{"ids":[0,999999]}'))]))):
                 assert rag.retrieve(sample,items,'поиск')==([0],True)
             assert 'rank' in rag.context(items,[0],limit=500)[0]
+        dated='05.03.2025 лёг в 01:15, встал в 08:15'
+        def classifier(parts):
+            return json.dumps(dict(choices=[dict(message=dict(content=json.dumps(dict(intent='log',parts=parts))))]))
+        with patch.object(r,'chat',return_value=classifier([dict(kind='other',text='лёг в 01:15'),dict(kind='other',text='встал в 08:15')])):
+            assert real_split(dated)['other']==[dated]
+        with patch.object(r,'chat',return_value=classifier([dict(kind='med',name='выдуманный',text='принял выдуманный')])):
+            try:real_split(dated)
+            except ValueError:pass
+            else:raise AssertionError('unverified medicine')
         print('Read-only diary questions OK')
         assert not diary.questions.is_question('В 8:00 это было, прошло когда встал',True)
         assert not diary.questions.is_question('Запиши, когда я встал, болела голова')
