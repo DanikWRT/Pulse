@@ -212,7 +212,7 @@ def action(cfg,q):
         if code=='card':
             import sys
             answer=tg_lookup.action(sys.modules[__name__],cfg,c,op)
-            if op.rsplit(':',1)[-1] not in ('edit','search'):
+            if op.rsplit(':',1)[-1] not in ('edit','search','rename'):
                 try:call(cfg,'editMessageText',chat_id=cfg['chat'],message_id=msg['message_id'],text=answer,reply_markup=dict(inline_keyboard=[]))
                 except Failed:pass
             return answer

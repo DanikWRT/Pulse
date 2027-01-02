@@ -140,5 +140,6 @@ def separate(c,data,tz,plan):
             result=speech.fresh(c,extra,tz,dict(events=parsed),mixed=True)
             side=dict(data=extra,result=result) if result.get('events') else dict(warning='Другие события уже есть в дневнике.')
 
+    data['reported']=original
     data['text']=medicine
     return dict(side=side,issues=issues,blocked=blocked)

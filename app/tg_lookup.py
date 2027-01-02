@@ -11,10 +11,13 @@ def setup(c):
         code text primary key,session text,created real,status text,version integer,body text)''')
     c.execute('delete from tg_cards where created<?',(time.time()-30*86400,))
 
+def allowed(name):
+    return bool(re.fullmatch(r'[а-яa-z][а-яa-z0-9-]{1,28}(?: [а-яa-z0-9-]{1,20}){0,2}',name)) and not re.search(
+        r'\b(?:таблет\w*|капсул\w*|лекарств\w*|голов\w*|бол\w*|выпил\w*|принял\w*|вод[аыу])\b',name)
+
 def draft(c,cfg,data):
     name=data.get('heardName','').strip(' .,!«»"')
-    if not name or not re.fullmatch(r'[а-яa-z][а-яa-z0-9-]{1,28}(?: [а-яa-z0-9-]{1,20}){0,2}',name):return
-    if re.search(r'\b(?:таблет\w*|капсул\w*|лекарств\w*|голов\w*|бол\w*|выпил\w*|принял\w*|вод[аыу])\b',name):return
+    if not allowed(name):return
     if any(speech.match_name(m,name) or speech.sound_match(m,name,name) for m in t.meds(c)):return
     text=t.norm(data['text'])
     tail,stamp=speech.parse_when(text.replace(name,'',1),data['now'],journal.zone(data['zone']))
@@ -24,7 +27,8 @@ def draft(c,cfg,data):
     qty=speech.find_quantity(tail,form) if form else None
     if not qty and re.fullmatch(r'(?:(?:я )?(?:принял[а]?|выпил[а]?) )?(таблетку|капсулу)(?: (?:принял[а]?|выпил[а]?))?',tail):qty='1'
     body=dict(name=name,form=form,qty=qty,stamp=stamp,zone=data['zone'],cards=[],watch=data.get('watch'))
-    return dict(code=secrets.token_hex(6),body=body,status='manual' if cfg.get('member') or not form else 'queued')
+    explicit=form or re.search(r'\b(?:выпил[аи]?|принял[аи]?)\b',t.norm(data.get('reported',text)))
+    return dict(code=secrets.token_hex(6),body=body,status='queued' if explicit and not cfg.get('member') else 'manual')
 
 def save(c,session,card):
     setup(c)
@@ -84,7 +88,8 @@ def display(code,version,b,status):
     if not b['cards']:
         lines.append('Не удалось подтвердить состав. Заполните карточку по упаковке.' if status!='manual' else 'Можно заполнить вручную или отправить название и форму в интернет-поиск.')
     lines.append('Сверьте название, форму и мг на одну единицу с упаковкой. Пока не записано.')
-    rows.append([btn('Изменить','edit'),btn('Отменить','cancel')])
+    rows.append([btn('Изменить','edit'),btn('Исправить название','rename')])
+    rows.append([btn('Отменить','cancel')])
     if not b['cards']:rows.append([btn('Искать по названию','search')])
     return '\n'.join(lines),dict(inline_keyboard=rows)
 
@@ -102,6 +107,11 @@ def action(bot,cfg,c,op):
     code,v,act=op.split(':')
     version,b,status=get(c,cfg,code)
     t.require(str(version)==v,'Карточка изменилась. Откройте /drafts.')
+    if act=='rename':
+        c.commit()
+        bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text=f'Название {code}:{v}\nОтветьте только названием с упаковки. Повторю поиск по названию и форме. Дата и количество сохранятся.',
+                 reply_markup=dict(force_reply=True))
+        return 'Введите название'
     if act=='edit':
         x=b['cards'][0] if b['cards'] else b
         template=' | '.join([x['name'],x['form'] or 'форма',x.get('mg','мг'),x.get('ingredient','вещество'),b['qty'] or 'количество'])
@@ -133,7 +143,7 @@ def action(bot,cfg,c,op):
 def handle(bot,cfg,msg):
     text=msg.get('text','').strip()
     parent=msg.get('reply_to_message',{})
-    edit=re.match(r'^Карточка ([a-f0-9]{12}):(\d+)\n',parent.get('text',''))
+    edit=re.match(r'^(?:Карточка|Название) ([a-f0-9]{12}):(\d+)\n',parent.get('text',''))
     if text!='/drafts' and not edit:return False
     with closing(members.database(cfg)) as c,c:
         c.execute('begin immediate')
@@ -142,6 +152,15 @@ def handle(bot,cfg,msg):
             code,v=edit.groups()
             version,b,status=get(c,cfg,code)
             t.require(str(version)==v,'Карточка изменилась. Откройте /drafts.')
+            if parent['text'].startswith('Название '):
+                name=t.norm(text)
+                t.require(allowed(name),'Укажите только название препарата.')
+                t.require(not any(speech.match_name(m,name) for m in t.meds(c)),'Препарат уже есть в справочнике. Проверьте /pills.')
+                b.update(name=name,cards=[])
+                c.execute("update tg_cards set body=?,version=version+1,status='queued' where code=?",(json.dumps(b),code))
+                c.commit();wake.set()
+                bot.call(cfg,'sendMessage',chat_id=cfg['chat'],text='Повторяю поиск · '+name)
+                return True
             fields=[x.strip() for x in text.split('|')]
             t.require(len(fields)==5,'Укажите пять полей через |. Ответьте на сообщение с шаблоном ещё раз.')
             name,form,mg,ingredient,qty=fields

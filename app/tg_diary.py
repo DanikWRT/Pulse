@@ -188,7 +188,7 @@ def interpret(bot,cfg,c,msg,stage,previous):
     else:
         if split:
             for phrase,name in plan.get('meds',[])[:10]:
-                candidate=data if data.get('heardName') else dict(data,heardName=name,text=phrase)
+                candidate=data if data.get('heardName') else dict(data,heardName=name,text=phrase,reported=phrase)
                 card=tg_lookup.draft(c,cfg,candidate)
                 if card:cards.append(card)
         if cards and len(cards)==len(plan['meds']):

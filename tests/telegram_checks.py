@@ -611,6 +611,19 @@ def check(temp,guest_browser):
         keyboard=log[-1][1]['reply_markup']['inline_keyboard']
         code=keyboard[0][0]['callback_data']
         assert 'Сохранить' in keyboard[0][0]['text'],keyboard
+        rename=next(b['callback_data'] for row in keyboard for b in row if b['callback_data'].endswith(':rename'))
+        tap(rename)
+        def respond_card(text):
+            return tg_lookup.handle(bot,cfg,dict(text=text,reply_to_message=log[-1][1]))
+        assert respond_card('Макетофарм')
+        with patch.object(tg_lookup,'lookup',return_value=cards):tg_lookup.task(bot,cfg)
+        keyboard=log[-1][1]['reply_markup']['inline_keyboard']
+        tap(next(b['callback_data'] for row in keyboard for b in row if b['callback_data'].endswith(':edit')))
+        assert respond_card('Макетофарм | таблетка | 10 | демовещество | 1')
+        try:tap(code)
+        except t.Invalid:pass
+        else:raise AssertionError('stale version')
+        code=log[-1][1]['reply_markup']['inline_keyboard'][0][0]['callback_data']
         now=now.replace(day=4)
         assert '2026-01-03 02:35' in tap(code)
         try:tap(code)
